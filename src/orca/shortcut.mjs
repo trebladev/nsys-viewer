@@ -1,4 +1,4 @@
-import {matchHost} from './remote.mjs'
+import {matchHost} from '../core/remote.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'

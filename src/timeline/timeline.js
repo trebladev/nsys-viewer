@@ -1,3 +1,5 @@
+import { explorerPanels } from '../panels/explore.js'
+import { showQuality, reportTable, showTable } from '../panels/tables.js'
 const $ = (id) => document.getElementById(id),
   api = window.orca,
   msg = $('msg'),
@@ -7,6 +9,7 @@ const $ = (id) => document.getElementById(id),
 const lightColors = ['#3375d4', '#09887c', '#bd710f', '#7956c6', '#c3487f','#d05332']
 api.on('theme', () => requestAnimationFrame(render))
 const colors = ['#86c9ff', '#5adcc2', '#ffbd74', '#b0a0ff', '#db95c5','#ff986e']
+let streamsOpen=false, streamData=null, streamTimer, marks=[]
 let src = '',
   bytes,
   job,
@@ -31,6 +34,13 @@ let boxMode = false,
 const palette = ['#3574cf', '#0c927f', '#b46a0b', '#9952c7', '#cc486c', '#1083a7', '#659021', '#ad5244']
 const kernelColors = new Map()
 function colorFor(name) {
+  if(categoryInput.checked) {
+    if(/flash|attn|attention/i.test(name))return '#ad74dd'
+    if(/norm/i.test(name))return '#14a08d'
+    if(/gemm|mul_mat|matmul/i.test(name))return '#438eed'
+    if(/quant/i.test(name))return '#d68229'
+    if(/nccl/i.test(name))return '#db5b82'
+  }
   if (!kernelColors.has(name)) {
     let seed = 0
     for (const ch of name) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0
@@ -237,10 +247,12 @@ function clearSelection() {
   $('symbol').hidden = true
   marker = null
   selected = null
+  updatePin()
   highlightKernel()
   links = []
   stack = []
   index = 0
+  $('panels').classList.remove('withDetail')
   $('info').classList.add('empty')
   $('name').textContent = '选择事件查看详情'
   $('links').replaceChildren()
@@ -268,6 +280,7 @@ $('back').onclick = () => {
   setView(l, h)
   if (event) {
     stack = [event]
+    if(t==='detail')switchTo('detail')
     select(event)
   }
   if (!event || t !== 'detail') switchTo(t)
@@ -421,6 +434,8 @@ $('toggle').onclick = () => {
   if (!$('paths').hidden) pathBox.focus()
 }
 function resetView() {
+  $('quality').hidden=true
+  clearTimeout(streamTimer)
   cancelTransfer()
   seq++
   epoch++
@@ -591,7 +606,11 @@ api.document.onDidChange(async (d) => {
     $('load').disabled = $('native').disabled = true
   }
 })
+$('quality').onclick=()=>$('diagnostics').showModal()
 function init(r) {
+  explore.reset()
+  pinned=null
+  showQuality(r.quality)
   if(r.source) {
     $('source').textContent=r.source+' · '+src.slice(6)
     $('source').title=src
@@ -612,6 +631,10 @@ function init(r) {
   A = r.a
   B = r.b
   tracks = r.tracks
+  marks=[]
+  clearBookmarks()
+  $('measure').hidden=true
+  $('streams').disabled=!tracks.some(t=>t.label==='Kernel')
   muted.clear()
   closeMenus()
   $('tracks').classList.remove('on')
@@ -626,6 +649,7 @@ function init(r) {
     const btn = document.createElement('button')
     const row = $('top').insertRow()
     row.insertCell().append(btn)
+    btn.dataset.name=t.name
     btn.textContent = kernelLabel(t.name)
     btn.style.setProperty('--key', colorFor(t.name))
     if (t.name.toLowerCase() === 'kernel') {
@@ -653,7 +677,62 @@ function init(r) {
   }
   setView(A, B)
 }
+let pinned=null
+function updatePin(){
+  $('pin').hidden=!selected
+  $('pin').textContent=pinned && selected?.i===pinned.i && selected?.id===pinned.id?'解除固定':'固定事件'
+  $('pinned').hidden=!pinned
+  if(pinned){
+    $('pinned').textContent='↩ '+(pinned.label||tracks[pinned.i].label)+' · '+fmt(pinned.b-pinned.a)
+    $('pinned').title='返回固定事件 · '+fmt(pinned.a-A)
+  }
+}
+$('pin').onclick=()=>{
+  if(!selected)return
+  pinned=pinned?.i===selected.i && pinned.id===selected.id?null:{...selected}
+  updatePin()
+}
+$('pinned').onclick=()=>{
+  if(!pinned)return
+  remember()
+  focus(pinned)
+  select({...pinned})
+}
+const bookmarks=[]
+$('bookmarks').onchange=()=>{
+  const value=$('bookmarks').value
+  if(value==='clear') clearBookmarks()
+  else if(value!==''){remember();setView(...bookmarks[+value])}
+  $('bookmarks').value=''
+}
+function clearBookmarks(){
+  bookmarks.length=0
+  $('bookmarks').length=2
+  $('bookmarks').hidden=true
+}
+
+$('streams').onclick=()=>{
+  streamsOpen=!streamsOpen
+  $('streams').classList.toggle('on',streamsOpen)
+  $('streams').setAttribute('aria-pressed',String(streamsOpen))
+  setView(L,H)
+}
+function refreshStreams(request) {
+  const kernel=tracks.find(t=>t.label==='Kernel')
+  if(!streamsOpen || !kernel || kernel.slice?.rows) return
+  streamTimer=setTimeout(async()=>{
+    try {
+      const data=await rpc('inspect',{idJob:model.key,view:'streams',l:L,h:H})
+      if(request!==epoch || !streamsOpen || !model)return
+      streamData=data
+      if(data.total>data.rows.length)msg.textContent+=' · 显示前 48 / '+data.total+' 条流，缩放以查看更多'
+      render()
+    } catch(e){if(request===epoch)error(e)}
+  },140)
+}
 function setView(l, h) {
+  clearTimeout(streamTimer)
+  streamData=null
   const span = clamp(Math.round(h - l), Math.min(10, B - A), B - A)
   const direction = l < L ? -1 : 1
   L = clamp(Math.round(l), A, B - span)
@@ -694,6 +773,7 @@ function setView(l, h) {
       if (request !== epoch) return
       data.forEach((v, i) => (tracks[i].slice = v))
       loadedEpoch = request
+      refreshStreams(request)
       drawKernelList()
       msg.textContent =
         tracks.length + ' 条轨道 · ' + tracks.reduce((n, t) => n + t.n, 0).toLocaleString() +
@@ -755,6 +835,8 @@ function render() {
     if (muted.has(i)) return
     if (!t.slice?.rows?.length) {
       lanes.push({ i, t, rows: [] })
+      if(t.label==='Kernel' && streamsOpen && !t.slice?.rows)
+        for(const row of streamData?.rows||[]) lanes.push({i,t,lane:row.lane,rows:[],histogram:row.bins})
       return
     }
     const groups = new Map()
@@ -813,7 +895,7 @@ function render() {
   ruler.drawImage(canvas,0,0,canvas.width,Math.round(32*(devicePixelRatio || 1)),0,0,w,32)
   g.font = '12px ' + (theme.font || 'system-ui')
   hits = []
-  lanes.forEach(({ i, t, lane, rows, key, depth }, k) => {
+  lanes.forEach(({ i, t, lane, rows, key, depth, histogram }, k) => {
     const y = 32 + k * rowH,
       c = theme.lanes?.[i] || (light ? lightColors : colors)[i]
     g.fillStyle = theme.surface || (light ? '#f6f8fb' : '#161f2e')
@@ -828,6 +910,12 @@ function render() {
       L === A && H === B ? t.n.toLocaleString() + ' 次' : '密度'), 8, y + 36, pad-13)
     g.fillStyle = theme.line || (light ? '#dce3ed' : '#2a374a')
     g.fillRect(0, y, w, 1)
+    if(histogram){
+      const values=Array(256).fill(0)
+      for(const [bin,n] of histogram) values[bin]=n
+      hist(g,values,pad,y+5,usable,rowH-10,c)
+      return
+    }
     if (!t.slice?.rows) {
       const vals = Array(t.slice?.count || 512).fill(0)
       if (t.slice?.bins) for (const [j, n] of t.slice.bins) vals[j] = n
@@ -935,6 +1023,13 @@ function render() {
     g.fillRect(x, 32, 1, height - 32)
     g.fillRect(right, 32, 1, height - 32)
   }
+  for(const [i,at] of marks.entries()) {
+    if(at<L||at>H)continue
+    const x=pad+usable*(at-L)/(H-L)
+    g.fillStyle=theme.marker||'#faaf39'
+    g.fillRect(x,32,2,height-32)
+    g.fillText(i?'B':'A',Math.min(w-14,x+4),46)
+  }
   if (drag?.box) {
     g.fillStyle = theme.selection || ('#95d5ff45')
     g.fillRect(drag.x, 0, drag.cur - drag.x, height)
@@ -944,6 +1039,7 @@ function render() {
 async function select(e) {
   marker = null
   selected = e
+  updatePin()
   document.querySelector('main').classList.remove('full')
   if (muted.delete(e.i)) {
     buildTrackMenu()
@@ -951,7 +1047,10 @@ async function select(e) {
     drawKernelList()
   }
   links = []
-  switchTo('detail')
+  if(tab==='stats'){
+    $('info').hidden=false
+    $('panels').classList.add('withDetail')
+  } else switchTo('detail')
   $('info').classList.remove('empty')
   $('chainView').hidden=true
   $('projectOne').hidden=tracks[e.i].label!=='NVTX'
@@ -974,6 +1073,7 @@ async function select(e) {
       $('symbol').hidden = raw === label
       $('symbol').open = false
     } else $('name').textContent = raw
+    e.label ||= raw
     links = chain || []
     for (const v of links) {
       const btn = document.createElement('button'),
@@ -1176,6 +1276,7 @@ for (const [id, panel] of [['keys','help'],['tracks','trackMenu']]) {
 document.addEventListener('pointerdown', e => {
   if (!e.target.closest('.popup,#keys,#tracks')) closeMenus()
 })
+const categoryInput=$('categories')
 function buildTrackMenu() {
   const list = $('trackMenu')
   list.replaceChildren()
@@ -1195,6 +1296,15 @@ function buildTrackMenu() {
     line.append(cb,t.label + '  ·  ' + t.n.toLocaleString())
     list.append(line)
   })
+  const category=document.createElement('label')
+  const cb=categoryInput
+  cb.onchange=()=>{
+    for(const btn of $('top').querySelectorAll('button'))btn.style.setProperty('--key',colorFor(btn.dataset.name))
+    drawKernelList()
+    render()
+  }
+  category.append(cb,'按名称配色 · 矩阵蓝 / 注意力紫 / 归一化绿 / 量化橙 / NCCL 粉')
+  list.append(category)
   for (const id of ['first','fold']) {
     const shortcut = document.createElement('button')
     shortcut.textContent = $(id).textContent
@@ -1300,7 +1410,16 @@ function under(e) {
   if (direct.length) return direct.reverse()
   return nearest ? [nearest] : []
 }
+$('measure').onclick=()=>{marks=[];$('measure').hidden=true;render()}
 canvas.onpointerdown = (e) => {
+  if(e.altKey && e.offsetX>=pad){
+    if(marks.length===2)marks=[]
+    marks.push(Math.round(time(e.offsetX)))
+    $('measure').hidden=false
+    $('measure').textContent=(marks.length===1?'A '+fmt(marks[0]-A):'Δ '+fmt(Math.abs(marks[1]-marks[0])))+' ×'
+    render()
+    return
+  }
   const preview = densityHit
   hideTip()
   if (e.offsetX < pad) {
@@ -1338,17 +1457,19 @@ canvas.onpointermove = (e) => {
     return
   }
   const kernel = tracks.find(t => t.label === 'Kernel')
+  const rowIndex=Math.floor((e.offsetY-32)/rowH)
+  const lane=streamData?.rows[rowIndex-1]
   if (muted.has(0) || tracks[0] !== kernel || !kernel || kernel.slice?.rows || e.offsetX < pad ||
-      e.offsetY < 32 || e.offsetY >= 32 + rowH) return
+      rowIndex<0 || (rowIndex>0&&!lane)) return
   const token = tipId
   const at = Math.round(time(e.offsetX))
   const radius = Math.ceil((H - L) / Math.max(1, canvas.clientWidth - pad))
   const { clientX, clientY, offsetX, offsetY } = e
   tipTimer = setTimeout(async () => {
     try {
-      const { event, neighbors } = await rpc('kernelAt', { idJob: model.key, time: at, radius })
+      const { event, neighbors } = await rpc('kernelAt', { idJob: model.key, time: at, radius, lane:lane && {gpu:lane.gpu,ctx:lane.ctx,stream:lane.stream} })
       if (!event || tipId !== token || kernel.slice?.rows) return
-      const item = { ...event, label: event.name || 'Kernel', lane: 'GPU ' + event.gpu + ' / S' + event.stream }
+      const item = { ...event, label: event.name || 'Kernel', lane: lane?.lane || 'GPU ' + event.gpu + ' / S' + event.stream }
       densityHit = { item, offsetX, offsetY, epoch }
       showTip(item, clientX, clientY, !(event.a <= at && event.b >= at), neighbors)
     } catch { /* The density plot stays usable without hover details. */ }
@@ -1406,6 +1527,7 @@ function unfocus() {
 }
 $('unfocus').onclick = unfocus
 window.addEventListener('keydown', (e) => {
+  if ($('diagnostics').open) return
   if (e.key === 'Escape') {
     if (!$('trackMenu').hidden || !$('help').hidden) return closeMenus()
     if (e.target.matches('input,select')) return e.target.blur()
@@ -1417,6 +1539,13 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing || e.target.matches('input,select,textarea')) return
   const key = e.key.toLowerCase()
+  if(model && key==='b' && !e.repeat) {
+    bookmarks.push([L,H])
+    const option=new Option('#'+bookmarks.length+' · '+fmt(L-A)+' → '+fmt(H-A),String(bookmarks.length-1))
+    $('bookmarks').add(option)
+    $('bookmarks').hidden=false
+    return
+  }
   if (key === '?') { e.preventDefault(); return $('keys').click() }
   if (!model || drag || overviewDrag) return
   if (key === '/') { e.preventDefault(); $('search').focus(); $('search').select(); return }
@@ -1449,12 +1578,15 @@ const percent = (n,d) => d ? (100*n/d).toFixed(2)+'%' : '—'
 const countText = n => n.toLocaleString()
 const byteText = n => n>=1e9?(n/1e9).toFixed(3)+' GB':n>=1e6?(n/1e6).toFixed(2)+' MB':n>=1e3?(n/1e3).toFixed(2)+' KB':n+' B'
 const bandwidth = (bytes,ns) => ns>0?(bytes/ns).toFixed(3)+' GB/s':'—'
-function jumpTo(label,v) {
+function jumpTo(label,v,tight=false) {
   const i=tracks.findIndex(t=>t.label===label)
   if(i<0) return
   remember()
   const item={...v,i,label:v.name||label}
-  focus(item)
+  if(tight){
+    const margin=Math.max(1000,(v.b-v.a)*.25)
+    setView(v.a-margin,v.b+margin)
+  }else focus(item)
   stack=[item]
   index=0
   select(item)
@@ -1468,30 +1600,6 @@ function titleRow(text) {
   el.className='reportTitle'
   el.textContent=text
   $('result').append(el)
-}
-function reportTable(headers,rows,format,action) {
-  const table=document.createElement('table'),head=table.createTHead().insertRow()
-  for(const text of headers) {
-    const th=document.createElement('th')
-    th.textContent=text
-    head.append(th)
-  }
-  const body=table.createTBody()
-  for(const row of rows) {
-    const tr=body.insertRow()
-    if(row.delta) tr.className=row.delta>0?'slower':'faster'
-    if(action) {
-      tr.style.cursor='pointer'
-      tr.dataset.jump='1'
-      tr.onclick=()=>action(row)
-    }
-    for(const val of format(row)){
-      const cell=tr.insertCell()
-      cell.textContent=val??'—'
-      cell.title=cell.textContent
-    }
-  }
-  $('result').append(table)
 }
 function signalChart(label,values,summary,color,scale=0,items=[],sync=false) {
   const row=document.createElement('div')
@@ -1545,10 +1653,21 @@ function renderInsight(view,r,l,h) {
     note.textContent='当前区间没有匹配的记录'
     return
   }
+  if(view==='overview'){
+    note.textContent=(model.quality?.errors||model.quality?.warnings?'⚠ 有采集告警 · ':'')+
+      '点击一行深入查看。活动按选区裁剪，调用按起点统计，累计时长可重叠。未记录活动不代表硬件空闲。'
+    reportTable(['观察项','选区统计','下一步'],rows,v=>[v.name,v.value,v.action],v=>{
+      if(v.view==='kernel')return jumpTo('Kernel',v.event)
+      if(['gaps','stats'].includes(v.view))return switchTo(v.view)
+      $('view').value=v.view
+      runInsight()
+    })
+    return
+  }
   if(view==='launch'){
-    note.textContent='按累计排队时长排序 · 点击定位排队最久的调用。排队从 API 返回开始，重叠记为 0。端到端取两端最晚完成时刻。'
-    reportTable(['Kernel','关联次数','平均 API','平均排队','平均执行','平均端到端','最长排队'],rows,
-      v=>[v.name,countText(v.n),fmt(v.api),fmt(v.queue),fmt(v.exec),fmt(v.elapsed),fmt(v.peak)],v=>jumpTo('Kernel',v))
+    note.textContent='排除 Graph Launch，请在 Graph Replay 查看。间隔为执行开始减 API 返回，负值表示重叠。排队只累计正值。点击定位最长排队。'
+    reportTable(['Kernel','关联次数','平均 API','平均间隔','提前开始次数','平均排队','平均执行','平均端到端','最长排队'],rows,
+      v=>[v.name,countText(v.n),fmt(v.api),fmt(v.offsetNs),v.early,fmt(v.queue),fmt(v.exec),fmt(v.elapsed),fmt(v.peak)],v=>jumpTo('Kernel',v))
   } else if(view==='memory'){
     note.textContent='按传输开始计入完整调用 · 有效带宽按总字节 / 累计耗时计算。点击定位具体传输。'
     reportTable(['方向','GPU','次数','传输量','累计耗时','有效带宽','小于 4 KiB','最慢'],rows,
@@ -1620,8 +1739,11 @@ function renderDiff(r,args) {
   const unit=$('unit').value
   const linked=!args.full
   $('note').textContent=(linked?'按 A 的窗口对齐，B 偏移 '+fmt(r.y-r.x):'各自全程，横轴按比例显示')+
-    ' · B − A · '+r.count+' 组，显示前 200 · 分位数按单次调用 · 数量按当前窗口手填'+
+    ' · B − A · 次数影响按 A 均值，单次耗时影响按 B 次数 · '+r.count+' 组，显示前 200 · 分位数按单次调用 · 数量按当前窗口手填'+
     (r.clipped?' · 注意 B 部分超出报告范围':'')
+  const s=r.summary
+  titleRow('Kernel 累计'+(unit?'/'+unit:'')+'  '+fmt(s.a)+' → '+fmt(s.b)+'  ·  Δ '+fmt(s.b-s.a)+
+    '  ·  增加 '+s.slower+'  减少 '+s.faster+'  新增 '+s.added+'  消失 '+s.removed)
   const peak=Math.max(1,...series.flat().map(v=>v.n))
   const detailed=events.some(x=>x.length)&&events.every((list,i)=>list.length||!series[i].length)
   for(const [i,left,right] of [[0,l,h],[1,bl,bh]]) {
@@ -1632,10 +1754,10 @@ function renderDiff(r,args) {
     signalChart((i?'B':'A')+(detailed?' · Kernel':' · 启动次数'),bins,fmt(right-left),i?'#8a77d9':'#0ba996',peak,items,linked)
   }
   const pair=(v,fn)=>[v.a?fn(v.a,args.da):'—',v.b?fn(v.b,args.db):'—'].join('\n')
-  reportTable(['Kernel / 分组 · A 在上','次数'+(unit?'/'+unit:''),'累计'+(unit?'/'+unit:''),'差值','变化','单次均值','P50','P90','P99'],r.rows,
+  reportTable(['Kernel / 分组 · A 在上','次数'+(unit?'/'+unit:''),'累计'+(unit?'/'+unit:''),'差值','变化','次数影响','单次耗时影响','单次均值','P50','P90','P99'],r.rows,
     v=>[v.name+(v.dim?'\n'+v.dim:''),pair(v,(x,d)=>unit?(x.n/d).toFixed(3):countText(x.n)),
       pair(v,(x,d)=>fmt(x.total/d)),(v.delta>0?'+':'')+fmt(v.delta),
-      !v.a?'新增':!v.b?'消失':percent(v.delta,v.a.total/args.da),pair(v,x=>fmt(x.total/x.n)),
+      !v.a?'新增':!v.b?'消失':percent(v.delta,v.a.total/args.da),fmt(v.volume),fmt(v.rate),pair(v,x=>fmt(x.total/x.n)),
       ...['p50','p90','p99'].map(k=>pair(v,x=>fmt(x[k])))])
 }
 function resetInsight() { page=0;projectionId=null;eventOnly=false }
@@ -1679,45 +1801,27 @@ async function analyzePanel(key,ticket) {
   }
 }
 
-function showTable(headers, lines) {
-  const table = document.createElement('table'),
-    tr = table.createTHead().insertRow()
-  for (const name of headers) {
-    const h = document.createElement('th')
-    h.textContent = name
-    tr.append(h)
-  }
-  const body = table.createTBody()
-  if (tab === 'compare') table.className = 'difference'
-  for (const [values, action] of lines) {
-    const r = body.insertRow()
-    if (action) {
-      r.style.cursor = 'pointer'
-      r.onclick = action
-    }
-    for (const val of values) {
-      const cell = r.insertCell()
-      cell.textContent = val
-      cell.title = String(val)
-    }
-  }
-  $('result').replaceChildren(table)
-  $('result').scrollTop = 0
-}
+const explore=explorerPanels({
+  fmt,go:switchTo,zoom:v=>{remember();clearSelection();setView(v.a,v.b)},
+  jump:(label,event)=>jumpTo(label,event,true),title:titleRow,range:()=>({a:L,b:H,base:A}),
+  call:(view,args)=>rpc('inspect',{view,idJob:model.key,l:L,h:H,...args})
+})
 async function switchTo(key,refresh=false) {
   clearTimeout(tabTimer)
   const ticket = ++queryId
   tab = key
+  $('result').classList.toggle('iteration',key==='iteration')
   if(key!=='insight')resetInsight()
-  $('dock').classList.toggle('analysis',['insight','compare'].includes(key))
+  $('dock').classList.toggle('analysis',['insight','compare','replays','iteration','gap'].includes(key))
   $('analysisBar').hidden=key!=='insight'
   $('comparison').hidden=key!=='compare'
   $('charts').replaceChildren()
   if(!refresh)openDock(true)
   $('panels').scrollTop = 0
   for (const b of document.querySelectorAll('[data-tab]'))
-    b.classList.toggle('on', b.dataset.tab === key)
-  $('info').hidden = key !== 'detail'
+    b.classList.toggle('on', b.dataset.tab === (key==='gap'?'gaps':key))
+  $('info').hidden = key !== 'detail' && !(selected && key==='stats')
+  $('panels').classList.toggle('withDetail',!!selected && ['detail','stats'].includes(key))
   $('ranking').hidden = key !== 'detail' || !model?.totals.top?.length
   $('result').hidden = key === 'detail'
   $('comparebar').hidden = key !== 'compare'
@@ -1736,6 +1840,7 @@ async function switchTo(key,refresh=false) {
     mode = $('group').value
   note.textContent = '正在统计…'
   try {
+    if(['gap','replays','iteration'].includes(key))return await explore.show(key,()=>ticket===queryId)
     if(key==='compare'||key==='insight') return await analyzePanel(key,ticket)
     const r = await rpc(key, { idJob: model.key, l, h, mode, other: otherKey })
     if (ticket !== queryId) return
@@ -1756,7 +1861,7 @@ async function switchTo(key,refresh=false) {
       note.textContent =
         '区间 ' +
         fmt(h - l) +
-        ' · 每张 GPU 合并所有流的 Kernel、Memcpy、Memset，列出前 100 段无记录时间（含边界）。不代表硬件一定空闲。点击定位。'
+        ' · 每张 GPU 合并所有流的 Kernel、Memcpy、Memset，列出前 100 段无记录时间（含边界）。不代表硬件一定空闲。点击查看提交与等待分解。'
       showTable(
         ['GPU', '相对开始', '相对结束', '空隙', '该卡总空隙', '占比', '段数'],
         rows.map((v) => [
@@ -1773,16 +1878,8 @@ async function switchTo(key,refresh=false) {
             remember()
             clearSelection()
             marker = v
-            $('info').classList.remove('empty')
-            switchTo('detail')
             setView(v.a - v.d * 0.2, v.b + v.d * 0.2)
-            $('name').textContent = 'GPU ' + v.gpu + ' · ' + fmt(v.d) + ' 未记录到计算或复制事件'
-            $('note').textContent =
-              '黄色标记 · ' +
-              fmt(v.a - A) +
-              ' → ' +
-              fmt(v.b - A) +
-              (v.a === l || v.b === h ? ' · 触及选区边界，时长可能被截断' : '')
+            explore.openGap(v,l,h)
           },
         ]),
       )

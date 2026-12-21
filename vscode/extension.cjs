@@ -7,7 +7,7 @@ let backend
 exports.activate = async context => {
   const handlers = new Map()
   backend = await import('./src/main.mjs')
-  const { parseSSH } = await import('./src/remote.mjs')
+  const { parseSSH } = await import('./src/core/remote.mjs')
   const root = context.globalStorageUri.fsPath
   fs.mkdirSync(root, {recursive: true})
   backend.registerViewer({
@@ -63,9 +63,9 @@ exports.activate = async context => {
       panel.onDidDispose(() => listener.dispose())
       webview.html = template
         .replace('<style>', `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'"><style>`)
-        .replace('<script type="module" src="./timeline.js"></script>',
+        .replace('<script type="module" src="./timeline/timeline.js"></script>',
           `<script nonce="${nonce}" src="${resource('bridge.js')}"></script>
-           <script nonce="${nonce}" type="module" src="${resource('timeline.js')}"></script>`)
+           <script nonce="${nonce}" type="module" src="${resource('timeline/timeline.js')}"></script>`)
     },
   }
   context.subscriptions.push(

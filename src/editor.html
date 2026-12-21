@@ -168,6 +168,37 @@
     #dock.analysis:not(.closed) { height: min(45vh,500px) }
     #tools { gap:1px }
     #tools button { padding:0 8px }
+      @media(min-width:960px){
+      #panels.withDetail {display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,32%);grid-template-rows:auto auto minmax(0,1fr)}
+      #panels.withDetail #info {grid-column:2;grid-row:1/4;overflow:auto;border-left:1px solid var(--line)}
+      #panels.withDetail :is(#result,#ranking) {grid-column:1;grid-row:3;overflow:auto}
+      #panels.withDetail #note {grid-column:1;grid-row:1}
+    }
+    #pinned {display:block;max-width:150px;text-overflow:ellipsis;overflow:hidden;color:var(--accent)}
+    #pin {height:26px;background:var(--wash);color:var(--accent)}
+    #measure {color:var(--accent);height:22px}
+    #quality.alert {color:var(--accent);border:1px solid currentColor}
+    dialog {background:var(--surface);color:var(--text);border:1px solid var(--edge);border-radius:10px;width:min(620px,85vw);max-height:70vh;overflow:auto;overflow-wrap:anywhere}
+    dialog::backdrop {background:#0007}
+    dialog form {float:right}
+    #messages p {padding:8px;border-left:3px solid var(--accent);background:var(--bg)}
+      #result.iteration .reportTitle {padding:2px 12px}
+    #result.iteration td {padding:4px 10px}
+    #result.iteration .exploreBar {padding:4px 12px}
+    .exploreBar input {width:130px}
+    .exploreBar {display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 12px}
+    .exploreBar button,.exploreBar select,#result td button {height:25px;font-size:12px;max-width:230px}
+    .exploreBar button,#result td button {color:var(--accent);background:var(--wash);margin-right:3px}
+    .exploreBar button:hover,#result td button:hover {outline:1px solid var(--accent)}
+    #result tr.currentReplay {background:var(--wash)}
+    #result tr.outlier td:first-child {color:#d68c35;font-weight:600}
+    #result tr.replay td:first-child {cursor:pointer;text-decoration:underline}
+    #result tr.replay td,#result tr.replay th {padding:4px 8px}
+    #result tr.replay td:last-child {position:sticky;right:0;background:var(--surface)}
+    .gapStrip {display:flex;height:12px;overflow:hidden;border-radius:4px;margin:0 14px}
+    .gapStrip span {background:#568de5}
+    .gapStrip span:nth-child(2){background:#b581dc}
+    .gapStrip span:last-child{background:#17ad96}
   </style>
   <header>
     <strong><svg class="mark" viewBox="0 0 192 192" aria-hidden="true">
@@ -177,6 +208,9 @@
       <g fill="#c4e967"><rect x="30" y="125" width="57" height="25" rx="7"/><rect x="98" y="125" width="64" height="25" rx="7"/></g>
     </svg>Nsight Systems</strong>
     <span id="source">时间线</span>
+    <button id="quality" hidden></button>
+    <dialog id="diagnostics"><form method="dialog"><button>关闭</button></form>
+      <h3>采集诊断</h3><div id="messages"></div></dialog>
     <button id="mode" title="切换明暗主题" class="icon">主题</button>
     <button id="keys" class="icon" title="快捷键 (?)">?</button>
     <button id="resume" hidden>重新加载</button>
@@ -204,6 +238,7 @@
           <button id="less" title="缩小 (S)">−</button><button id="more" title="放大 (W)">＋</button>
           <button id="box" title="拖动框选并统计 (Shift + 拖动)">框选</button>
         </div>
+        <button id="streams" aria-pressed="false" title="展开 Kernel 密度图的 GPU / Context / Stream，放大至事件级时自动分流">Stream</button>
         <button id="tracks" title="选择可见轨道">轨道</button>
         <button id="fold" class="optional">折叠 NVTX</button>
         <button id="first" class="optional">首个 Kernel</button>
@@ -215,6 +250,7 @@
         </div>
       </nav>
       <div class="overview"><div><small>可见时长</small><span id="scope"></span></div>
+      <button id="pinned" hidden></button><select id="bookmarks" hidden aria-label="区间书签" style="max-width:150px"><option value="">区间书签</option><option value="clear">清空书签</option></select>
       <canvas id="map" title="拖动窗口平移 · 拖动边界调整范围 · 在外部拖动框选 · 双击显示全程"></canvas></div>
       <div id="plot"><canvas id="ruler"></canvas><canvas id="trace"></canvas></div>
     <div id="selectionStats" hidden title="按当前区间内开始的调用统计完整耗时，跨 GPU 和流累加。占比为该符号耗时除以全部 Kernel 耗时。">
@@ -223,17 +259,17 @@
       <span>平均耗时<b id="selMean"></b></span><span>耗时占比<b id="selShare"></b></span>
     </div>
     <div id="kernels" hidden><strong>可见 Kernel</strong><div id="kernelList"></div></div>
-      <footer><span id="spanText"></span><span>Ctrl + 滚轮缩放　A D 平移　Shift 拖动框选　F 聚焦　? 快捷键</span></footer>
+      <footer><span id="spanText"></span><button id="measure" hidden title="清除测量点"></button><span>B 收藏区间　Alt 点击测距　Ctrl + 滚轮缩放　A D 平移　Shift 拖动框选　F 聚焦　? 快捷键</span></footer>
     </section>
     <section id="dock" class="card">
       <div id="split" title="拖动调整面板高度"></div>
     <nav id="tools">
       <button data-tab="detail" class="on">概览与详情</button><button data-tab="stats">区间 Kernel</button
       ><button data-tab="nvstats">区间 NVTX</button><button data-tab="gaps">GPU 空隙</button
-      ><button data-tab="insight">性能分析</button><button data-tab="compare">双报告对比</button
+      ><button data-tab="replays">Graph Replay</button><button data-tab="iteration">迭代对比</button><button data-tab="insight">性能分析</button><button data-tab="compare">双报告对比</button
       ><select id="group">
         <option value="grid">名称 + Grid / Block</option>
-        <option value="name">名称</option>
+        <option value="name">名称</option><option value="signature">完整签名</option>
         <option value="stream">名称 + Stream</option></select
       >
       <button id="collapse" class="icon" title="收起或展开面板">面板</button>
@@ -241,7 +277,7 @@
     <div id="panels">
     <div id="analysisBar" hidden>
       <select id="view" aria-label="分析类型">
-        <option value="launch">发射延迟</option><option value="activity">GPU 活动与并行度</option>
+        <option value="overview">自动分析</option><option value="launch">发射延迟</option><option value="activity">GPU 活动与并行度</option>
         <option value="projection">NVTX GPU 投影</option><option value="memory">内存传输</option>
         <option value="sync">同步等待</option><option value="hardware">GPU 硬件指标</option>
         <option value="cpu">CPU 线程调度</option><option value="graph">CUDA Graph</option>
@@ -266,13 +302,13 @@
       <select id="unit" aria-label="归一化"><option value="">原始累计</option><option>Token</option><option>请求</option><option>Batch</option></select>
       <label id="divA" hidden>A 数量<input type="number" id="normA" value="1" min="1"/></label>
       <label id="divB" hidden>B 数量<input type="number" id="normB" value="1" min="1"/></label>
-      <select id="change" aria-label="变化筛选"><option value="">全部变化</option><option value="slower">耗时增加</option><option value="added">新增</option><option value="removed">消失</option></select>
+      <select id="change" aria-label="变化筛选"><option value="">全部变化</option><option value="slower">已有组变慢</option><option value="faster">已有组变快</option><option value="added">新增</option><option value="removed">消失</option></select>
       <button id="applyDiff">应用</button>
     </div>
     <div id="note"></div><div id="charts"></div>
     <div id="result" hidden></div>
     <div id="info" class="empty">
-      <h3 id="name">选择事件查看详情</h3><button id="chainView" hidden>查看发射链</button><button id="projectOne" hidden>查看此 NVTX 的 GPU 投影</button>
+      <h3 id="name">选择事件查看详情</h3><button id="pin" hidden>固定事件</button><button id="chainView" hidden>查看发射链</button><button id="projectOne" hidden>查看此 NVTX 的 GPU 投影</button>
       <details id="symbol" hidden><summary>完整 CUDA 符号</summary><div id="signature"></div></details>
       <div id="links"></div>
       <div id="stats"></div>
@@ -286,9 +322,12 @@
     </section>
     </div></section>
   </main>
+  <div hidden><input type="checkbox" id="categories"></div>
   <div id="trackMenu" class="popup" hidden></div>
   <div id="help" class="popup" hidden>
     <h3>时间线快捷键</h3>
+    <div class="row">收藏当前可见区间 <kbd>B</kbd></div>
+    <div class="row">标记两点测距 <kbd>Alt + 单击</kbd></div>
     <div class="row">上下滚动轨道，全部可见时左右平移 <kbd>滚轮</kbd></div>
     <div class="row">围绕指针缩放 <kbd>Ctrl + 滚轮</kbd> 或 <kbd>W / S</kbd></div>
     <div class="row">左右平移 <kbd>A / D</kbd></div>
@@ -301,5 +340,5 @@
     <div class="row">取消选择 <kbd>Esc</kbd></div>
   </div>
   <div id="hover" hidden></div>
-  <script type="module" src="./timeline.js"></script>
+  <script type="module" src="./timeline/timeline.js"></script>
 </html>

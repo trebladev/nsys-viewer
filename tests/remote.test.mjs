@@ -6,9 +6,9 @@ import os from 'node:os'
 import {DatabaseSync} from 'node:sqlite'
 import {spawn,execFile} from 'node:child_process'
 import {promisify} from 'node:util'
-import {parseSSH,matchHost,remoteViewer,download,remoteStat} from '../src/remote.mjs'
+import {parseSSH,matchHost,remoteViewer,download,remoteStat} from '../src/core/remote.mjs'
 import {summary} from '../src/main.mjs'
-import {activeReportPath,resolveRemoteFile} from '../src/shortcut.mjs'
+import {activeReportPath,resolveRemoteFile} from '../src/orca/shortcut.mjs'
 const run=promisify(execFile)
 test('paired runtime requires one connected host and a matching remote root', async () => {
   const hosts = [{kind:'ssh',name:host,id:'abc',connected:true},{kind:'environment',name:host}]

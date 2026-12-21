@@ -1,9 +1,10 @@
-import { profiler } from './profiler.mjs'
+import { diagnostics } from '../analysis/diagnostics.mjs'
+import { profiler } from '../analysis/profiler.mjs'
 import fs from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { readRows } from './sqlite.mjs'
-import { analysis } from './analysis.mjs'
+import { analysis } from '../analysis/analysis.mjs'
 const run = promisify(execFile)
 // UI label, exported table suffix and event name column.
 const defs = [
@@ -85,6 +86,10 @@ export async function prepare(sql, db, progress, saved, remote) {
     if (!r) throw Error('未知轨道')
     return r
   }
+  const quality = await diagnostics(query,tables).catch(()=>({unavailable:true}))
+  const kernelTrack=tracks.find(t=>t.label==='Kernel')
+  if(kernelTrack && (await query('pragma table_info('+kernelTrack.t+')')).some(c=>c.name==='contextId'))
+    kernelTrack.lane="'GPU '||deviceId||' / C'||coalesce(contextId,'?')||' / S'||streamId"
   const ops = analysis(query, tracks)
   const extra = profiler(remote ? (q=>remote(q)) : (q,spec)=>readRows(db,q,cli,{lane:'reports',spec}), tracks)
   const cache = new Map()
@@ -258,19 +263,21 @@ export async function prepare(sql, db, progress, saved, remote) {
       " group by k.shortName,k.demangledName limit 65",
     ).then(rows => ({ rows }))
   }
-  async function kernelAt({ time, radius }) {
+  async function kernelAt({ time, radius, lane }) {
     const i = tracks.findIndex(t => t.label === 'Kernel')
     if (i < 0) return {}
     safe(time)
     safe(radius)
     const t = tracks[i].t
+    const filter = !lane ? '' : 'k.deviceId='+safe(lane.gpu)+' and k.streamId='+safe(lane.stream)+
+      (lane.ctx>=0?' and k.contextId='+safe(lane.ctx):'')+' and '
     const select = 'select k.rowid id,k.start a,k.end b,k.deviceId gpu,k.streamId stream,' +
       'k.shortName k,k.demangledName symbol,s.value name,substr(d.value,1,320) signature from ' + t +
       ' k left join StringIds s on s.id=k.shortName left join StringIds d on d.id=k.demangledName '
     const read = remote || (sql => readRows(db, sql, cli, { lane: 'viewport' }))
     const [before, after] = await Promise.all([
-      read(select + 'where k.start<=' + time + ' order by k.start desc limit 6'),
-      read(select + 'where k.start>' + time + ' order by k.start limit 6'),
+      read(select + 'where '+filter+'k.start<=' + time + ' order by k.start desc limit 6'),
+      read(select + 'where '+filter+'k.start>' + time + ' order by k.start limit 6'),
     ])
     const candidates = [...before, ...after]
     const distance = e => Math.max(0, e.a - time, time - e.b)
@@ -331,7 +338,7 @@ export async function prepare(sql, db, progress, saved, remote) {
     ...ops,
     ...extra,
     tracks,
-    info: { a, b, tracks: tracks.map(({ label, n, hist }) => ({ label, n, hist })) },
+    info: { a, b, quality, tracks: tracks.map(({ label, n, hist }) => ({ label, n, hist })) },
     range,
     warm,
     clearCache: () => cache.clear(),

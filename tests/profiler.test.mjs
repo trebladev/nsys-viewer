@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
-import { profiler } from '../src/profiler.mjs'
+import { profiler } from '../src/analysis/profiler.mjs'
 
 function sample(t,shift=0) {
   const db=new DatabaseSync(':memory:')

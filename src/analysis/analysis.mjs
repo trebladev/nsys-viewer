@@ -1,3 +1,4 @@
+import { signatureKey } from './diagnostics.mjs'
 const num = (n) => {
   if (!Number.isSafeInteger(n)) throw Error('无效区间')
   return n
@@ -28,9 +29,10 @@ export function analysis(query, tracks) {
   async function stats({ l, h, mode }) {
     bounds(l, h)
     if (!K) return { rows: [] }
-    const key = group(mode)
+    const symbol = mode==='signature' ? await signatureKey(query,K.t) : null
+    const key = symbol ? 'shortName' : group(mode)
     const rows = await query(`with sample as (
-   select ${key},end-start d,start,rowid eid from ${K.t}
+   select ${symbol ? symbol+' as shortName' : key},end-start d,start,rowid eid from ${K.t}
    where start>=${l} and start<${h}
   ), ranked as (
    select *,row_number() over(partition by ${key} order by d) pos,count(*) over(partition by ${key}) n from sample
@@ -38,13 +40,14 @@ export function analysis(query, tracks) {
    select shortName,${dims(mode)} dim,count(*) calls,sum(d) total,max(case when pos=n then eid end) eid,max(case when pos=n then start end) a,max(d) longest,
    max(case when pos=(n+1)/2 then d end) p50,max(case when pos=(99*n+99)/100 then d end) p99
    from ranked group by ${key} order by total desc limit 100
-  ) select agg.*,substr(value,1,180) name from agg left join StringIds on id=shortName order by total desc`)
+  ) select agg.*,value name from agg left join StringIds on id=shortName order by total desc`)
     return { rows }
   }
   async function totals(mode) {
     if (!K) return []
+    const symbol = mode==='signature' ? await signatureKey(query,K.t) : 'shortName'
     return query(
-      `select s.value name,t.* from (select shortName,${dims(mode)} dim,count(*) calls,sum(end-start) total from ${K.t} group by ${group(mode)}) t join StringIds s on s.id=t.shortName`,
+      `select s.value name,t.* from (select ${symbol} as shortName,${dims(mode)} dim,count(*) calls,sum(end-start) total from ${K.t} group by ${mode==='signature'?symbol:group(mode)}) t join StringIds s on s.id=t.shortName`,
     )
   }
   async function compare(other, { mode }) {
@@ -57,7 +60,7 @@ export function analysis(query, tracks) {
       for (const r of data) {
         const key = JSON.stringify([r.name, r.dim])
         const item = m.get(key) || {
-          name: r.name.slice(0, 180),
+          name: r.name,
           dim: r.dim,
           A: 0,
           B: 0,

@@ -11,13 +11,16 @@ fs.mkdirSync(out, {recursive:true})
 const base = path.join(out, id + '-' + version)
 const stage = fs.mkdtempSync(path.join(out, '.build-'))
 const shared = [
-  'analysis.mjs', 'auto.mjs', 'cache.mjs', 'main.mjs', 'profiler.mjs',
-  'remote.mjs', 'shortcut.mjs', 'sqlite.mjs', 'trace.mjs', 'watcher.mjs',
-  'editor.html', 'timeline.js', 'trace.png',
+  'main.mjs', 'editor.html', 'trace.png',
+  'core/cache.mjs', 'core/remote.mjs', 'core/sqlite.mjs', 'core/trace.mjs',
+  'analysis/analysis.mjs', 'analysis/profiler.mjs', 'analysis/diagnostics.mjs',
+  'analysis/insights.mjs', 'analysis/streams.mjs', 'analysis/explore.mjs',
+  'orca/auto.mjs', 'orca/shortcut.mjs', 'orca/watcher.mjs',
+  'timeline/timeline.js', 'panels/tables.js', 'panels/explore.js',
 ].map(name => 'src/' + name)
 
 try {
-  fs.mkdirSync(path.join(stage, 'src'))
+  for (const file of shared) fs.mkdirSync(path.dirname(path.join(stage,file)), {recursive:true})
   for (const file of shared) fs.copyFileSync(file, path.join(stage, file))
   fs.copyFileSync('vscode/extension.cjs', path.join(stage, 'extension.cjs'))
   fs.copyFileSync('vscode/bridge.js', path.join(stage, 'src/bridge.js'))

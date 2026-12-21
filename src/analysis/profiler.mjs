@@ -1,3 +1,7 @@
+import { explorers } from './explore.mjs'
+import { overview, explain } from './insights.mjs'
+import { streamBins } from './streams.mjs'
+import { signatureKey } from './diagnostics.mjs'
 // Range analyses use nanoseconds. Durations of launches are attributed by start;
 // activity is clipped at both edges before unioning streams.
 const int = n => {
@@ -25,8 +29,9 @@ export function profiler(query, tracks) {
     if (!K || !R) return {rows:[]}
     const rows = await query(`with jobs as (
       select k.rowid id,k.shortName,k.start a,k.end b,r.start apiStart,r.end apiEnd,
-        max(0,k.start-r.end) wait from ${K.t} k ${join()} where ${range(l,h,'k.')}
-      ) select s.value name,count(*) n,avg(apiEnd-apiStart) api,avg(wait) queue,
+        max(0,k.start-r.end) wait,k.start-r.end offsetNs from ${K.t} k ${join()} join StringIds api on api.id=r.nameId
+        where ${range(l,h,'k.')} and api.value not like 'cudaGraphLaunch%' and api.value not like 'cuGraphLaunch%'
+      ) select s.value name,count(*) n,avg(apiEnd-apiStart) api,avg(wait) queue,avg(offsetNs) offsetNs,sum(offsetNs<0) early,
         avg(b-a) exec,avg(max(b,apiEnd)-apiStart) elapsed,jobs.id,a,b,max(wait) peak
         from jobs left join StringIds s on s.id=shortName group by shortName order by sum(wait) desc limit 100`)
     return {rows}
@@ -69,6 +74,7 @@ export function profiler(query, tracks) {
       and e.contextId=${int(row.contextId)} and e.eventId=${int(row.eventId)} ${syncId}
       and r.start<=${int(row.end)} order by r.start desc limit 1`)
   }
+  let gpuIds
   async function activity(l,h) {
     if (!gpu.length) return {rows:[]}
     const n = Math.min(128,h-l)
@@ -95,10 +101,7 @@ export function profiler(query, tracks) {
       sum(d*(m>0)) copy,sum(tiny) tiny,max(gap) gap,max(k) peak,sum(d) width
       from spans group by gpu,bin order by gpu,bin`,{sweep:true,l,h,n,sql:stream})
     const devices = new Map()
-    if(!rows.length){
-      const ids=await query(gpu.map(t=>'select distinct deviceId gpu from '+t.t).join(' union '))
-      return {rows:ids.map(({gpu})=>({gpu,busy:0,work:0,copy:0,overlap:0,tiny:0,peak:0,gap:h-l,bins:[[0,0]]}))}
-    }
+    gpuIds ??= await query(gpu.map(t=>'select distinct deviceId gpu from '+t.t).join(' union ')+' order by gpu')
     for (const v of rows) {
       const x = devices.get(v.gpu) || {gpu:v.gpu,busy:0,work:0,overlap:0,copy:0,tiny:0,gap:0,peak:0,bins:[]}
       for (const key of ['busy','work','overlap','copy','tiny']) x[key]+=v[key]
@@ -107,7 +110,7 @@ export function profiler(query, tracks) {
       x.bins.push([v.busy/v.width,v.work/v.width])
       devices.set(v.gpu,x)
     }
-    return {rows:[...devices.values()]}
+    return {rows:gpuIds.map(({gpu})=>devices.get(gpu) || {gpu,busy:0,work:0,copy:0,overlap:0,tiny:0,peak:0,gap:h-l,bins:Array.from({length:n},()=>[0,0])})}
   }
 
   const nvName = "coalesce(n.text,s.value,'')"
@@ -182,7 +185,11 @@ export function profiler(query, tracks) {
       order by total desc limit 150`)
     return rows.length?{rows}:{missing:'区间内没有可识别的 Graph 节点。需有 Graph 工作负载并采集节点级 CUDA Graph 跟踪。'}
   }
-  const actions={activity,launch,memory,sync,projection,hardware,cpu,graph}
+  const actions={
+    ...explorers(query,tracks,cols),
+    overview:async(l,h)=>overview(query,K,R,(await activity(l,h)).rows,l,h,K?await cols(K.t):new Set()),
+    streams:(l,h)=>streamBins(query,K,l,h),
+    activity,launch,memory,sync,projection,hardware,cpu,graph}
   async function inspect(input) {
     const {l,h,view}=input
     bounds(l,h)
@@ -211,7 +218,8 @@ export function profiler(query, tracks) {
     if (!K) return {rows:[],bins:[]}
     const dim=mode==='grid'?"printf('%dx%dx%d / %dx%dx%d',gridX,gridY,gridZ,blockX,blockY,blockZ)":
       mode==='stream'?"printf('GPU %d / S%d',deviceId,streamId)":"''"
-    const rows=await query(`with jobs as (select shortName k,${dim} dim,end-start d from ${K.t}
+    const symbol = mode==='signature' ? await signatureKey(query,K.t) : 'shortName'
+    const rows=await query(`with jobs as (select ${symbol} k,${dim} dim,end-start d from ${K.t}
         where ${range(l,h)}), ranked as (select *,row_number() over(partition by k,dim order by d) rn,
         count(*) over(partition by k,dim) n from jobs)
       select s.value name,dim,n,sum(d) total,max(case when rn=(n+1)/2 then d end) p50,
@@ -242,17 +250,26 @@ export function profiler(query, tracks) {
     const map=new Map()
     for(const [list,side] of [[a.rows,'a'],[b.rows,'b']]) for(const v of list) {
       const id=JSON.stringify([v.name,v.dim])
-      const item=map.get(id)||{name:v.name.slice(0,200),dim:v.dim}
+      const item=map.get(id)||{name:v.name,dim:v.dim}
       item[side]=v
       map.set(id,item)
     }
     const da=int(input.da??1),db=int(input.db??1)
     if(da<1||db<1) throw Error('归一化数量应为正整数')
     const rows=[...map.values()]
-    for(const row of rows) row.delta=(row.b?.total||0)/db-(row.a?.total||0)/da
+    const summary={a:0,b:0,added:0,removed:0,slower:0,faster:0}
+    for(const row of rows) {
+      Object.assign(row,explain(row.a,row.b,da,db))
+      summary.a+=(row.a?.total||0)/da
+      summary.b+=(row.b?.total||0)/db
+      if(!row.a)summary.added++
+      else if(!row.b)summary.removed++
+      else if(row.delta>0)summary.slower++
+      else if(row.delta<0)summary.faster++
+    }
     rows.sort((u,v)=>Math.abs(v.delta)-Math.abs(u.delta))
-    const filtered=rows.filter(v=>input.state==='added'?!v.a:input.state==='removed'?!v.b:input.state==='slower'?v.delta>0:true)
-    return {rows:filtered.slice(0,200),count:filtered.length,x,y,l,h,bl,bh,
+    const filtered=rows.filter(v=>input.state==='added'?!v.a:input.state==='removed'?!v.b:input.state==='slower'?v.a&&v.delta>0:input.state==='faster'?v.b&&v.delta<0:true)
+    return {summary,rows:filtered.slice(0,200),count:filtered.length,x,y,l,h,bl,bh,
       clipped:bl<other.info.a || bh>other.info.b,series:[a.bins,b.bins],events:[a.events,b.events]}
   }
   return {inspect,anchor,distribution,duo,eventSource}

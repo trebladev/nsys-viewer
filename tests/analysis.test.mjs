@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
-import { analysis } from '../src/analysis.mjs'
+import { analysis } from '../src/analysis/analysis.mjs'
 
 function fixture(t, delta = 0) {
   const db = new DatabaseSync(':memory:')

@@ -4,9 +4,9 @@ import { DatabaseSync } from 'node:sqlite'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { reportKey } from '../src/cache.mjs'
-import { prepare } from '../src/trace.mjs'
-import { backend, closeReaders, readRows } from '../src/sqlite.mjs'
+import { reportKey } from '../src/core/cache.mjs'
+import { prepare } from '../src/core/trace.mjs'
+import { backend, closeReaders, readRows } from '../src/core/sqlite.mjs'
 
 function temp(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nsys-test-'))
@@ -145,7 +145,7 @@ test('kernel highlight groups exact symbols across streams, respecting bounds an
 })
 
 test('streamed GPU sweep agrees with SQL across streams, multiple devices and bin boundaries', async t => {
-  const { profiler } = await import('../src/profiler.mjs')
+  const { profiler } = await import('../src/analysis/profiler.mjs')
   const db = path.join(temp(t), 'sweep.sqlite')
   const conn = new DatabaseSync(db)
   conn.exec(`
