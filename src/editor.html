@@ -2,378 +2,138 @@
 <html lang="zh">
   <meta charset="utf-8" />
   <style>
-    * {
-      box-sizing: border-box;
-    }
-    body {
-      margin: 0;
-      font: 13px/1.5 system-ui;
-      background: #10151e;
-      color: #d9e3ef;
-      color-scheme: dark;
-    }
-    header,
-    nav,
-    footer {
-      display: flex;
-      align-items: center;
-      gap: 7px;
-      flex-wrap: wrap;
-      padding: 10px 14px;
-      border-bottom: 1px solid #283347;
-    }
-    header strong {
-      font-size: 15px;
-      border-left: 3px solid #9cd65d;
-      padding-left: 9px;
-    }
-    #file {
-      color: #98a9be;
-      overflow-wrap: anywhere;
-      flex: 1;
-      min-width: 140px;
-    }
-    button,
-    input {
-      font: inherit;
-      border-radius: 5px;
-      background: #1c2636;
-      color: inherit;
-      border: 1px solid #334057;
-      padding: 5px 10px;
-    }
-    button {
-      cursor: pointer;
-    }
-    button:hover {
-      background: #34445d;
-    }
-    button:disabled {
-      opacity: 0.45;
-    }
-    #load {
-      background: #a4db68;
-      color: #15260e;
-      font-weight: 650;
-    }
-    #msg {
-      padding: 8px 14px;
-      color: #a8bbd1;
-      overflow-wrap: anywhere;
-    }
-    canvas {
-      display: block;
-      width: 100%;
-      touch-action: none;
-      cursor: crosshair;
-    }
-    #map {
-      height: 44px;
-      cursor: pointer;
-    }
-    #plot {
-      max-height: 54vh;
-      overflow: auto;
-    }
-    #info {
-      padding: 12px 16px;
-    }
-    h3 {
-      font-size: 14px;
-      margin: 0 0 10px;
-      word-break: break-all;
-      color: #a4db68;
-    }
-    #stats {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
-      gap: 6px;
-    }
-    #stats div {
-      background: #192333;
-      border-radius: 5px;
-      padding: 7px 10px;
-      overflow-wrap: anywhere;
-      font-family: monospace;
-    }
-    small {
-      display: block;
-      color: #90a6c3;
-      font: 12px system-ui;
-    }
-    footer {
-      color: #9fb1ca;
-      font-size: 12px;
-    }
-    #hover {
-      position: fixed;
-      z-index: 2;
-      background: #24344a;
-      border: 1px solid #526883;
-      padding: 6px 10px;
-      pointer-events: none;
-      max-width: 350px;
-      overflow-wrap: anywhere;
-    }
-    #scope {
-      font-variant-numeric: tabular-nums;
-      color: #9ad9fc;
-    }
-    input {
-      width: 155px;
-    }
-    header, nav, footer {
-      padding: 7px 12px;
-      gap: 5px;
-    }
-    header {
-      background: #141e2b;
-    }
-    header strong {
-      font-size: 13px;
-      margin-right: 7px;
-    }
-    #source {
-      flex: 1;
-      min-width: 65px;
-      overflow: hidden;
-      white-space: nowrap;
-      text-overflow: ellipsis;
-      color: #adc0d6;
-    }
-    button, input, select {
-      font: 12px/18px system-ui;
-      padding: 4px 8px;
-    }
-    select {
-      color: inherit;
-      background: #192636;
-      border: 1px solid #334057;
-      border-radius: 5px;
-    }
-    nav button, header button {
-      background: transparent;
-      border-color: transparent;
-    }
-    button:focus-visible, input:focus-visible, select:focus-visible {
-      outline: 2px solid #86c9ff;
-    }
-    #paths {
-      display: flex;
-      gap: 8px;
-      padding: 10px 12px;
-    }
-    #msg {
-      font-size: 12px;
-      padding: 6px 12px;
-      color: #91a7c1;
-    }
-    body:has(main[hidden]) #msg {
-      padding: 12vh 20px;
-      text-align: center;
-      font-size: 14px;
-      color: var(--hint);
-    }
-    #scope { margin-right: auto; }
-    #tools [data-tab] { border-radius: 0; padding: 7px 10px; }
-    #tools { padding-block: 0; }
-    #tools [data-tab].on { border-color: transparent transparent #a4db68; }
-
-    #links {
-      display: flex;
-      gap: 4px;
-      flex-wrap: wrap;
-      margin-bottom: 6px;
-    }
-    #links button {
-      max-width: 100%;
-      text-overflow: ellipsis;
-      overflow: hidden;
-      white-space: nowrap;
-      color: #b6def9;
-    }
-    #links .nv {
-      color: #ffb7d9;
-    }
-    #tools {
-      position: sticky;
-      top: 0;
-      background: #10151e;
-      z-index: 1;
-    }
-    #tools .on,
-    button.on {
-      border-color: #a4db68;
-      color: #b4e585;
-    }
-    #result {
-      overflow: auto;
-      max-height: 36vh;
-      padding: 0 10px;
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 12px;
-      font-variant-numeric: tabular-nums;
-    }
-    td,
-    th {
-      padding: 5px 7px;
-      white-space: nowrap;
-      text-align: right;
-      border-bottom: 1px solid #243348;
-    }
-    th {
-      background: #1d2a39;
-      color: #ccdbec;
-      position: sticky;
-      top: 0;
-    }
-    td:first-child,
-    th:first-child {
-      text-align: left;
-      max-width: 310px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    tr:hover {
-      background: #223146;
-    }
-    #note {
-      color: #a9bfd5;
-      margin: 5px 12px;
-      font-size: 12px;
-      overflow-wrap: anywhere;
-    }
-    #baseline {
-      flex: 1;
-      min-width: 150px;
-    }
-    [hidden] {
-      display: none !important;
-    }
-    #comparebar {
-      display: flex;
-      gap: 7px;
-      align-items: center;
-      padding: 7px 10px;
-    }
-    #hover {
-      font-size: 12px;
-    }
-    h3 {
-      font-size: 12px;
-      margin: 0 0 6px;
-    }
-    #scope {
-      font-size: 12px;
-    }
-    .difference {
-      table-layout: fixed;
-      width: 100%;
-      font-size: 12px;
-    }
-    .difference td {
-      white-space: pre;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      line-height: 1.45;
-    }
-    .difference th:first-child {
-      width: 33%;
-    }
-    .difference th:nth-child(2) {
-      width: 11%;
-    }
-    .difference td:nth-child(4) {
-      color: #ffcf8a;
-    }
-    #plot {
-      scrollbar-gutter: stable;
-    }
-    #plot canvas {
-      cursor: crosshair;
-    }
-    #stats small {
-      font-size: 11px;
-    }
-    #stats {
-      grid-template-columns: repeat(auto-fit, minmax(146px, 1fr));
-    }
-    #search {
-      width: 125px;
-    }
-    @media (max-width: 830px) {
-      .difference {
-        min-width: 740px;
-      }
-      .difference td,
-      .difference th {
-        font-size: 11px;
-        padding: 4px;
-      }
-    }
+    * { box-sizing:border-box; }
+    [hidden] { display:none!important }
     :root {
-      --bg: #10151e; --surface: #182231; --line: #303e52; --text: #e4ecf6;
-      --hint: #a4b6ca; --accent: #91beff; --wash: #23344d; --bar: #344c70;
+      color-scheme:dark; --bg:#101722; --base:#0b1019; --surface:#161f2e; --line:#283548;
+      --text:#e4edf7; --hint:#99aec6; --accent:#73d9cc; --wash:#183b40; --bar:#214b53;
+      --primary:#10766e; --edge:#334155; --shadow:0 10px 34px #0005;
     }
-    :root.light {
-      --bg: #fff; --surface: #f6f8fb; --line: #dfe5ed; --text: #192739;
-      --hint: #52637a; --accent: #185bb9; --wash: #eaf2ff; --bar: #d6e6ff;
+    :root.light:not([data-mode]),:root[data-mode=light] {
+      color-scheme:light; --bg:#fff; --base:#f0f4f8; --surface:#f6f8fb; --line:#dfe6ee;
+      --text:#17283d; --hint:#526780; --accent:#00796f; --wash:#e1f6f1; --bar:#c9eee6;
+      --primary:#087b70; --edge:#cdd8e4; --shadow:0 10px 32px #18365520;
     }
-    html.light body { color-scheme: light; }
-    body, #tools, button, input, select, #hover {
-      background: var(--bg); color: var(--text); border-color: var(--line);
+    body { margin:0; padding:0 10px 8px; background:var(--base); color:var(--text);
+      font:13px/1.5 "Segoe UI","Microsoft YaHei UI",system-ui,sans-serif; font-variant-numeric:tabular-nums;
+      height:100vh; display:flex; flex-direction:column; min-width:360px }
+    header,nav,#paths,#comparebar,footer,header strong,.group,.search,.overview,.metrics,.row {
+      display:flex; align-items:center; gap:7px;
     }
-    header, footer, nav, #stats div, th {
-      background: var(--surface); color: var(--text); border-color: var(--line);
+    header { padding:9px 4px; gap:10px; flex-wrap:wrap }
+    header strong { font-size:15px; letter-spacing:-.3px }
+    .mark { width:25px;height:25px }
+    #source { flex:1; min-width:70px; font-weight:600; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; border-left:1px solid var(--edge); padding-left:12px }
+    button,input,select { height:30px; padding:0 9px; border:1px solid transparent; border-radius:6px; color:inherit; background:transparent; font:inherit }
+    button { display:inline-flex; justify-content:center; align-items:center; gap:6px; cursor:pointer; white-space:nowrap }
+    button:disabled { opacity:.4; cursor:default }
+    button:hover:not(:disabled), button.on,button[aria-expanded=true] { color:var(--accent); background:var(--wash) }
+    :focus-visible { outline:2px solid var(--accent); outline-offset:-2px }
+    input,select,.group,.search,#mode,#keys { background:var(--bg); border:1px solid var(--edge) }
+    input,select { min-width:0 }
+    #pick,#load,#compare { background:var(--primary); color:white; font-weight:600 }
+    #pick:hover,#load:hover,#compare:hover { background:#09665f;color:white }
+    #paths,#comparebar { padding:8px; flex-wrap:wrap }
+    #file,#baseline { flex:1; min-width:160px }
+    #msg { font-size:12px; color:var(--hint); padding:4px 9px; overflow-wrap:anywhere; order:3 }
+    body:has(main[hidden]) #msg { margin:14vh auto; text-align:center; font-size:15px; padding:34px; border-radius:12px; background:var(--bg); border:1px solid var(--line) }
+    main { display:flex; flex:1; flex-direction:column; min-height:480px; gap:8px }
+    .card { background:var(--bg); border-radius:10px; border:1px solid var(--line); min-width:0; box-shadow:0 1px 2px #16264006 }
+    #workspace { flex:1; display:flex; flex-direction:column; min-height:245px; position:relative }
+    nav { flex-wrap:wrap; padding:8px 10px; border-bottom:1px solid var(--line) }
+    .group,.search { border-radius:7px; padding:1px; gap:1px }
+    .group button,.search button { height:26px; padding:0 7px; border-radius:5px }
+    button svg { width:16px; height:16px; flex:none }
+    .icon { width:30px; padding:0 }
+    .search { margin-left:auto; min-width:225px; max-width:380px; flex:1 }
+    .search input,.search select { height:25px; border:0; font-size:12px }
+    .search input { flex:1; width:90px; border-left:1px solid var(--line); border-radius:0 }
+    .search:focus-within { border-color:var(--accent) }
+    .search input:focus { outline:none }
+    .overview { padding:5px 10px; gap:0; background:var(--surface); border-bottom:1px solid var(--line) }
+    .overview div { width:116px; flex:none }
+    small,#note,footer { font-size:12px; color:var(--hint) }
+    #scope { display:block; color:var(--accent); font:600 13px/1.4 Consolas,monospace }
+    canvas { display:block; width:100%; touch-action:none; cursor:crosshair }
+    #map { min-width:0; flex:1; height:40px; cursor:grab }
+    #plot { flex:1; min-height:110px; overflow:auto; scrollbar-width:thin; position:relative; background:var(--bg) }
+    #ruler { position:sticky; top:0; z-index:1; height:32px; margin-bottom:-32px; pointer-events:none }
+    #kernels { display:flex; align-items:center; gap:10px; padding:4px 10px; border-top:1px solid var(--line) }
+    #kernels strong { white-space:nowrap; font-size:12px; color:var(--hint) }
+    #kernelList { display:flex; gap:5px; overflow-x:auto; scrollbar-width:thin }
+    #kernelList button { flex:none; border:1px solid var(--line); font:12px Consolas,monospace; height:25px }
+    #kernelList button.active { border-color:var(--key); background:var(--wash) }
+    #kernelList.focused button:not(.active):not(:hover) { opacity:.55 }
+    #kernelList span { margin-left:4px; color:var(--hint); font:11px system-ui }
+    #kernelList button::before,#top button::before,#hover b::before {
+      content:""; background:var(--key); width:9px; height:9px; border-radius:3px; flex:none; display:inline-block; margin-right:4px }
+    footer { padding:5px 12px; justify-content:space-between; border-top:1px solid var(--line); flex-wrap:wrap }
+    #selectionStats { display:flex; align-items:center; gap:12px; padding:5px 10px; border-top:1px solid var(--line); overflow:auto; scrollbar-width:thin }
+    #selectionStats span { flex:1; color:var(--hint); white-space:nowrap; font-size:12px }
+    #selectionStats b { display:block; font:600 15px/1.4 Consolas,monospace; color:var(--text) }
+    #unfocus { display:block; background:var(--wash); color:var(--accent); max-width:30%; flex:none; text-overflow:ellipsis; overflow:hidden; font-weight:600 }
+    #dock { height:clamp(165px,29vh,400px); min-height:38px; position:relative; display:flex; flex-direction:column }
+    @media(min-height:760px) {
+      main.full #dock { height:clamp(290px,calc(100vh - 510px),50vh) }
     }
-    header strong { border-color: var(--accent); font-size: 15px; }
-    #source, #msg, #note, small, footer, #file { color: var(--hint); }
-    #scope, h3, button.on, #links button, #tools .on { color: var(--accent); }
-    #tools [data-tab].on { border-color: transparent transparent var(--accent); }
-    #tools { border-top: 1px solid var(--line); }
-    #tools [data-tab] { padding: 10px 13px; border-width: 0 0 2px; }
-    button, input, select, table, h3, #msg, #scope { font-size: 13px; }
-    header button, nav button { background: transparent; border-color: transparent; }
-    #pick, #load { background: #245fba; color: white; border-radius: 6px; }
-    #pick:hover, #load:hover { background: #164d9f; }
-    button:hover, tr:hover, button.on { background: var(--wash); }
-    #hover { box-shadow: 0 5px 22px #0002; border-radius: 6px; }
-    #info:has(#stats:empty):has(#links:empty):not(.pending) { display: none; }
-    #info { padding: 14px; }
-    #ranking { padding: 12px 16px; overflow: auto; }
-    #ranking h3 { color: var(--text); display: flex; gap: 12px; align-items: center; margin-bottom: 10px; }
-    #ranking small { font-weight: 400; }
-    #ranking table { table-layout: fixed; min-width: 670px; }
-    #ranking th:first-child { width: 42%; }
-    td, th { border-color: var(--line); padding: 8px 12px; }
-    #top tr { cursor: pointer; }
-    #top button { display: block; width: 100%; padding: 0; background: transparent;
-      border: 0; text-align: left; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
-      font-family: Consolas, monospace; color: var(--accent); }
-    #top td:nth-child(2) { background: linear-gradient(to right,var(--bar) var(--share),transparent var(--share)) left center / 100% 60% no-repeat; }
-    .light #links .nv { color: #a22a68; }
-    .light .difference td:nth-child(4) { color: #99510b; }
-    header strong { display: flex; align-items: center; gap: 8px; padding: 0; border: 0; }
-    .mark { width: 23px; height: 23px; flex: none; }
-    #kernels { display: flex; align-items: baseline; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
-    #kernels strong { font-size: 12px; white-space: nowrap; color: var(--hint); }
-    #kernelList { display: flex; flex-wrap: wrap; gap: 5px; max-height: 72px; overflow: auto; }
-    #kernelList button { border: 1px solid var(--line); max-width: 100%; overflow: hidden;
-      text-overflow: ellipsis; white-space: nowrap; font: 13px/20px Consolas, monospace; }
-    #kernelList.focused button:not(.active):not(:hover) { opacity: .48; }
-    #selectionStats { display:flex; align-items:center; flex-wrap:wrap; gap:6px 22px; padding:6px 12px;
-      border-block:1px solid var(--line); background:var(--wash); font-size:13px; font-variant-numeric:tabular-nums; }
-    #selectionStats span { color:var(--hint); white-space:nowrap; }
-    #selectionStats b { color:var(--accent); margin-left:7px; }
-    #unfocus { color: var(--accent); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    #kernelList button.active { border-color: var(--key); background: var(--wash); }
-    #kernelList button::before, #top button::before, #hover b::before {
-      content: ""; background: var(--key); width: 10px; height: 10px; border-radius: 3px;
-      display: inline-block; margin-right: 7px; vertical-align: 0; }
-    #kernelList span { margin-left: 9px; font: 12px system-ui; color: var(--hint); }
+    #dock.closed { height:auto!important }
+    #dock.closed #panels { display:none }
+    #split { position:absolute; top:-8px; height:12px; width:100%; cursor:ns-resize; touch-action:none }
+    #split::after { content:""; position:absolute; top:3px; left:calc(50% - 21px); width:42px; height:3px; border-radius:2px; background:var(--edge) }
+    #split:hover::after { background:var(--accent) }
+    #tools { padding:0 9px; gap:4px }
+    #tools button { height:36px; font-weight:600; color:var(--hint); border-radius:0; border-width:0 0 2px }
+    #tools button.on { background:none; color:var(--accent); border-color:var(--accent) }
+    #group { height:26px; font-size:12px }
+    #collapse { margin-left:auto }
+    .closed #collapse { transform:rotate(180deg) }
+    #panels { min-height:0; overflow:auto; scrollbar-width:thin; flex:1 }
+    #note:not(:empty) { padding:7px 12px; background:var(--surface) }
+    #info { padding:10px 14px }
+    #info:has(#stats:empty):not(.pending):has(#links:empty) { padding:5px 14px }
+    #info.empty { display:none }
+    #stats small { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; margin-bottom:2px }
+    #stats div { color:var(--text) }
+    #links button { max-width: min(380px,56vw); display:block; min-width:100px; text-overflow:ellipsis; overflow:hidden; flex:none }
+    #dock { max-height:calc(100% - 283px) }
+    .overview small { font-size:11px }
+    #kernelList,#links,#panels,#plot { scrollbar-color:var(--edge) transparent }
+    #tools { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:thin }
+    #tools select { flex:none }
+    #trackMenu button { width:100%; justify-content:flex-start; color:var(--accent) }
+    #spanText { font:12px Consolas,monospace }
+    #links { display:flex; gap:4px; overflow-x:auto; scrollbar-width:thin; margin:5px 0 }
+    #links button { background:var(--wash); color:var(--accent); font-size:12px; height:25px }
+    #links .nv { color:var(--hint); background:var(--surface) }
+    #stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(164px,1fr)); gap:1px; border-radius:6px; overflow:hidden }
+    #stats div { background:var(--surface); padding:6px 10px; overflow-wrap:anywhere; font:13px/1.6 Consolas,monospace }
+    #stats small { display:block; font-family:system-ui }
+    h3 { margin:0; font-size:14px; overflow-wrap:anywhere }
+    h3 small { margin-left:8px; font-weight:400 }
+    #symbol summary { cursor:pointer; color:var(--hint); margin:4px 0 }
+    #signature { overflow-wrap:anywhere; user-select:text; font:13px/1.6 Consolas,monospace }
+    #ranking h3 { padding:8px 14px }
+    table { width:100%; border-spacing:0; font-size:12px; font-variant-numeric:tabular-nums }
+    th,td { padding:6px 14px; white-space:nowrap; text-align:right; border-bottom:1px solid var(--line) }
+    th { background:var(--surface); font-weight:500; color:var(--hint); position:sticky; top:0; z-index:1 }
+    td:first-child,th:first-child { text-align:left; max-width:310px; overflow:hidden; text-overflow:ellipsis }
+    td:not(:first-child) { font:13px Consolas,monospace }
+    tbody tr:hover { background:var(--wash) }
+    #top tr { cursor:pointer }
+    #top button { display:block; width:100%; padding:0; height:auto; max-width:100%; overflow:hidden; text-align:left; text-overflow:ellipsis; font:13px Consolas,monospace }
+    #top button::before { margin-right:9px }
+    #top td:nth-child(2) { background:linear-gradient(to right,var(--bar) var(--share),transparent var(--share)) left center / 100% 64% no-repeat }
+    #ranking th:first-child { width:40% }
+    #hover,.popup { position:fixed; z-index:5; background:var(--bg); color:var(--text); border:1px solid var(--edge); border-radius:9px; box-shadow:var(--shadow); padding:12px }
+    #hover { pointer-events:none; overflow-wrap:anywhere; font-size:12px }
+    #hover small { display:block }
+    .popup { width:min(310px,93vw); max-height:75vh; overflow:auto }
+    .popup label,.popup .row { display:flex; align-items:center; gap:9px; padding:5px; cursor:pointer }
+    .popup input { accent-color:var(--accent); height:16px; margin:0 }
+    .popup .row { justify-content:space-between; cursor:default }
+    kbd { border:1px solid var(--edge); border-radius:4px; padding:1px 6px; background:var(--surface); font:12px Consolas,monospace }
+    @media(max-width:900px) { .optional,#native span {display:none} #tools button {padding:0 6px} header {gap:5px} }
+    @media(max-height:650px) { #dock {height:180px} header {padding:5px} footer {display:none} }
     #hover { max-width: min(470px, 90vw); padding: 10px 13px; line-height: 1.6; }
     .lens { width:min(438px,78vw); margin-top:7px; padding-top:5px; border-top:1px solid var(--line); }
     .strip { position:relative; height:16px; background:var(--wash); margin:7px 2px 10px; }
@@ -385,12 +145,6 @@
     .neighbor.current { background:var(--wash); color:var(--accent); font-weight:700; }
     #hover b { font: 600 14px/1.6 Consolas, monospace; display:block; }
     #hover small { margin-top: 3px; font-size: 12px; }
-    #info h3 { font: 600 15px/1.5 Consolas, monospace; color: var(--text); }
-    #symbol { margin: 5px 0 10px; color: var(--hint); }
-    #symbol summary { cursor: pointer; font-size: 12px; }
-    #signature { overflow-wrap: anywhere; user-select: text; font: 13px/1.6 Consolas, monospace; }
-    #top button { font-size: 14px; color: var(--text); }
-    #top button:hover { color: var(--accent); }
   </style>
   <header>
     <strong><svg class="mark" viewBox="0 0 192 192" aria-hidden="true">
@@ -400,10 +154,12 @@
       <g fill="#c4e967"><rect x="30" y="125" width="57" height="25" rx="7"/><rect x="98" y="125" width="64" height="25" rx="7"/></g>
     </svg>Nsight Systems</strong>
     <span id="source">时间线</span>
+    <button id="mode" title="切换明暗主题" class="icon">主题</button>
+    <button id="keys" class="icon" title="快捷键 (?)">?</button>
     <button id="resume" hidden>重新加载</button>
     <button id="pick">打开报告</button>
     <button id="toggle" aria-controls="paths" aria-expanded="false">路径</button>
-    <button id="native" disabled>在 NVIDIA 中打开 ↗</button>
+    <button id="native" title="在 NVIDIA 中打开" disabled><span>在 NVIDIA 中打开</span> ↗</button>
   </header>
   <div id="paths" hidden>
     <input id="file" aria-label="报告路径" placeholder="粘贴 .nsys-rep 绝对路径" spellcheck="false" />
@@ -411,29 +167,39 @@
   </div>
   <div id="msg" role="status">正在接收文件…</div>
   <main hidden>
-    <canvas id="map"></canvas>
-    <nav>
-      <button id="back" disabled>返回</button><button id="fit">全程</button
-      ><button id="less">−</button><button id="more">＋</button><button id="box">框选</button
-      ><button id="first">首个 Kernel</button><span id="scope"></span
-      ><select id="kind">
-        <option>Kernel</option>
-        <option>NVTX</option></select
-      ><input placeholder="搜索名称" id="search" /><button id="prev">上一个</button
-      ><button id="next">下一个</button><button id="fold">折叠 NVTX</button>
-    </nav>
+    <section id="workspace" class="card">
+      <nav aria-label="时间线导航">
+        <div class="group">
+          <button id="back" disabled title="返回上一视图">返回</button>
+          <button id="fit" title="显示全程 (0)">全程</button>
+          <button id="less" title="缩小 (S)">−</button><button id="more" title="放大 (W)">＋</button>
+          <button id="box" title="拖动框选并统计 (Shift + 拖动)">框选</button>
+        </div>
+        <button id="tracks" title="选择可见轨道">轨道</button>
+        <button id="fold" class="optional">折叠 NVTX</button>
+        <button id="first" class="optional">首个 Kernel</button>
+        <div class="search">
+          <select id="kind" aria-label="搜索类型"><option>Kernel</option><option>NVTX</option></select>
+          <input placeholder="搜索名称或符号  /" aria-label="搜索名称" id="search" spellcheck="false"/>
+          <button id="prev" title="上一个 (Shift + Enter)">上一个</button>
+          <button id="next" title="下一个 (Enter)">下一个</button>
+        </div>
+      </nav>
+      <div class="overview"><div><small>可见时长</small><span id="scope"></span></div>
+      <canvas id="map" title="拖动窗口平移 · 拖动边界调整范围 · 在外部拖动框选 · 双击显示全程"></canvas></div>
+      <div id="plot"><canvas id="ruler"></canvas><canvas id="trace"></canvas></div>
     <div id="selectionStats" hidden title="按当前区间内开始的调用统计完整耗时，跨 GPU 和流累加。占比为该符号耗时除以全部 Kernel 耗时。">
       <button id="unfocus" hidden title="取消高亮 (Esc)"></button>
       <span>调用次数<b id="selCalls"></b></span><span>总耗时<b id="selTotal"></b></span>
       <span>平均耗时<b id="selMean"></b></span><span>耗时占比<b id="selShare"></b></span>
     </div>
     <div id="kernels" hidden><strong>可见 Kernel</strong><div id="kernelList"></div></div>
-    <div id="plot"><canvas id="trace"></canvas></div>
-    <footer>
-      滚轮缩放 · 拖动平移 · Shift 框选并统计 · 双击聚焦 · 点击轨道名折叠/展开 · ↑↓ 切换重叠事件
-    </footer>
+      <footer><span id="spanText"></span><span>W S 缩放　A D 平移　Shift 拖动框选　F 聚焦　? 快捷键</span></footer>
+    </section>
+    <section id="dock" class="card">
+      <div id="split" title="拖动调整面板高度"></div>
     <nav id="tools">
-      <button data-tab="detail" class="on">详情</button><button data-tab="stats">区间 Kernel</button
+      <button data-tab="detail" class="on">概览与详情</button><button data-tab="stats">区间 Kernel</button
       ><button data-tab="nvstats">区间 NVTX</button><button data-tab="gaps">GPU 空隙</button
       ><button data-tab="compare">双报告对比</button
       ><select id="group">
@@ -441,7 +207,9 @@
         <option value="name">名称</option>
         <option value="stream">名称 + Stream</option></select
       >
+      <button id="collapse" class="icon" title="收起或展开面板">面板</button>
     </nav>
+    <div id="panels">
     <div id="comparebar" hidden>
       当前 A → B<input id="baseline" placeholder="另一份 .nsys-rep 路径" /><button id="browse">
         选择 B</button
@@ -449,7 +217,7 @@
     </div>
     <div id="note"></div>
     <div id="result" hidden></div>
-    <div id="info">
+    <div id="info" class="empty">
       <h3 id="name">选择事件查看详情</h3>
       <details id="symbol" hidden><summary>完整 CUDA 符号</summary><div id="signature"></div></details>
       <div id="links"></div>
@@ -462,7 +230,21 @@
         <tbody id="top"></tbody>
       </table>
     </section>
+    </div></section>
   </main>
+  <div id="trackMenu" class="popup" hidden></div>
+  <div id="help" class="popup" hidden>
+    <h3>时间线快捷键</h3>
+    <div class="row">围绕指针缩放 <kbd>W / S</kbd></div>
+    <div class="row">左右平移 <kbd>A / D</kbd></div>
+    <div class="row">聚焦选中事件 <kbd>F</kbd></div>
+    <div class="row">显示全程 <kbd>0</kbd></div>
+    <div class="row">搜索名称或符号 <kbd>/</kbd></div>
+    <div class="row">上一个 / 下一个 <kbd>Shift + Enter / Enter</kbd></div>
+    <div class="row">框选并统计 <kbd>Shift + 拖动</kbd></div>
+    <div class="row">切换重叠事件 <kbd>↑ / ↓</kbd></div>
+    <div class="row">取消选择 <kbd>Esc</kbd></div>
+  </div>
   <div id="hover" hidden></div>
   <script type="module" src="./timeline.js"></script>
 </html>

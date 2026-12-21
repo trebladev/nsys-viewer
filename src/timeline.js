@@ -105,7 +105,7 @@ function updateDensity() {
 }
 function drawKernelList() {
   const i = tracks.findIndex(t => t.label === 'Kernel')
-  const slice = tracks[i]?.slice
+  const slice = muted.has(i) ? null : tracks[i]?.slice
   const list = $('kernelList')
   list.replaceChildren()
   $('kernels').hidden = !slice?.rows?.length
@@ -239,7 +239,7 @@ function clearSelection() {
   links = []
   stack = []
   index = 0
-  $('info').classList.remove('pending')
+  $('info').classList.add('empty')
   $('name').textContent = '选择事件查看详情'
   $('links').replaceChildren()
   $('stats').replaceChildren()
@@ -271,6 +271,7 @@ $('back').onclick = () => {
   if (!event || t !== 'detail') switchTo(t)
   if (gap) {
     marker = gap
+    $('info').classList.remove('empty')
     $('name').textContent = title
     if (t === 'detail') $('note').textContent = note
     render()
@@ -529,6 +530,10 @@ function init(r) {
   A = r.a
   B = r.b
   tracks = r.tracks
+  muted.clear()
+  closeMenus()
+  $('tracks').classList.remove('on')
+  buildTrackMenu()
   document.querySelector('main').hidden = false
   $('top').replaceChildren()
   $('kernels').hidden = true
@@ -539,7 +544,7 @@ function init(r) {
     const btn = document.createElement('button')
     const row = $('top').insertRow()
     row.insertCell().append(btn)
-    btn.textContent = t.name
+    btn.textContent = kernelLabel(t.name)
     btn.style.setProperty('--key', colorFor(t.name))
     if (t.name.toLowerCase() === 'kernel') {
       rpc('kernelNames', { idJob: r.key }).then(({ rows }) => {
@@ -578,7 +583,9 @@ function setView(l, h) {
     clearSelection()
     if (tab === 'detail') $('note').textContent = ''
   }
+  document.querySelector('main').classList.toggle('full', span === B-A && !selected)
   $('scope').textContent = fmt(span)
+  $('spanText').textContent = fmt(L - A) + '  →  ' + fmt(H - A) + '   /   ' + fmt(B - A)
   hideTip()
   clearTimeout(densityTimer)
   density = null
@@ -606,7 +613,7 @@ function setView(l, h) {
       drawKernelList()
       msg.textContent =
         tracks.length + ' 条轨道 · ' + tracks.reduce((n, t) => n + t.n, 0).toLocaleString() +
-        ' 个事件 · 悬停 Kernel 查看名称与耗时'
+        ' 个事件'
       render()
     } catch (e) {
       if (request === epoch) {
@@ -643,18 +650,24 @@ function render() {
   if (!model) return
   const w = canvas.clientWidth,
     usable = Math.max(w - pad, 1)
-  const light = document.documentElement.classList.contains('light')
-  const m = context(map, 44)
-  hist(m, tracks[0].hist, 0, 4, w, 35, light ? '#91b9ec' : '#5680a2')
-  const left = (w * (L - A)) / (B - A),
-    right = (w * (H - A)) / (B - A)
-  m.fillStyle = light ? '#f1f5f9bd' : '#060c17ac'
-  m.fillRect(0, 0, left, 54)
-  m.fillRect(right, 0, w - right, 54)
-  m.strokeStyle = light ? '#3571c6' : '#8ab9fd'
-  m.strokeRect(left, 1, Math.max(2, right - left), 41)
+  const light = lightMode()
+  const m = context(map, 40)
+  const mw = map.clientWidth
+  const left = mw*(L-A)/(B-A), right = mw*(H-A)/(B-A)
+  const ocean = m.createLinearGradient(0,0,0,40)
+  ocean.addColorStop(0, light ? '#099887' : '#47d7bf')
+  ocean.addColorStop(1, light ? '#82dace' : '#166f72')
+  hist(m, tracks[0].hist, 0, 4, mw, 32, ocean)
+  m.fillStyle = light ? '#edf3f7aa' : '#0a11199e'
+  m.fillRect(0, 0, left, 40)
+  m.fillRect(right, 0, mw-right, 40)
+  m.strokeStyle = light ? '#00796f' : '#67dac8'
+  m.strokeRect(left+.5, 1, Math.max(2,right-left-1), 38)
+  m.fillStyle = m.strokeStyle
+  for (const x of [left,right]) m.fillRect(clamp(x-2,0,mw-4),11,4,18)
   const lanes = []
   tracks.forEach((t, i) => {
+    if (muted.has(i)) return
     if (!t.slice?.rows?.length) {
       lanes.push({ i, t, rows: [] })
       return
@@ -690,8 +703,9 @@ function render() {
   laneKeys = lanes.map((v) => v.key)
   const height = 32 + lanes.length * rowH,
     g = context(canvas, height)
-  g.fillStyle = light ? '#fff' : '#192332'
+  g.fillStyle = light ? '#ffffff' : '#101722'
   g.fillRect(0, 0, w, height)
+  g.font = '12px Consolas, monospace'
   g.fillStyle = light ? '#40536b' : '#9baec5'
   g.fillText(H - L < 1000000 ? '起点 + ns' : '相对时间', 8, 20)
   const count = Math.max(1, Math.floor(usable / 115))
@@ -710,16 +724,23 @@ function render() {
       20,
     )
   }
+  const ruler = context($('ruler'),32)
+  ruler.drawImage(canvas,0,0,canvas.width,Math.round(32*(devicePixelRatio || 1)),0,0,w,32)
+  g.font = '12px system-ui'
   hits = []
   lanes.forEach(({ i, t, lane, rows, key, depth }, k) => {
     const y = 32 + k * rowH,
       c = (light ? lightColors : colors)[i]
-    g.fillStyle = light ? '#f6f8fb' : '#111b28'
+    g.fillStyle = light ? '#f6f8fb' : '#161f2e'
     g.fillRect(0, y, pad, rowH - 1)
     g.fillStyle = c
+    g.fillRect(0,y+6,3,rowH-12)
+    g.font = '600 12px system-ui'
     g.fillText((key && !depth ? (hiddenLanes.has(key) ? '▸ ' : '▾ ') : '') + t.label, 7, y + 18)
+    g.font = '12px system-ui'
     g.fillStyle = light ? '#526377' : '#97a8bc'
-    g.fillText(lane || (!t.slice ? '读取中' : t.slice.rows ? '无事件' : '密度'), 7, y + 36)
+    g.fillText(lane || (!t.slice ? '读取中' : t.slice.rows ? '无事件' :
+      L === A && H === B ? t.n.toLocaleString() + ' 次' : '密度'), 8, y + 36, pad-13)
     g.fillStyle = light ? '#dce3ed' : '#2a374a'
     g.fillRect(0, y, w, 1)
     if (!t.slice?.rows) {
@@ -807,9 +828,15 @@ function render() {
 async function select(e) {
   marker = null
   selected = e
+  document.querySelector('main').classList.remove('full')
+  if (muted.delete(e.i)) {
+    buildTrackMenu()
+    $('tracks').classList.toggle('on', muted.size > 0)
+    drawKernelList()
+  }
   links = []
   switchTo('detail')
-  $('info').classList.add('pending')
+  $('info').classList.remove('empty')
   highlightKernel()
   $('symbol').hidden = true
   $('name').textContent = '读取详情…'
@@ -834,7 +861,7 @@ async function select(e) {
       const btn = document.createElement('button'),
         nv = tracks[v.i].label === 'NVTX'
       btn.textContent =
-        (nv ? '↳ ' : '↔ ') + (v.name || tracks[v.i].label) + (nv ? '' : ' · ' + fmt(v.b - v.a))
+        (nv ? '↳ ' : '↔ ') + (nv ? v.name?.split('/').filter(Boolean).pop() || 'NVTX' : v.name || tracks[v.i].label) + (nv ? '' : ' · ' + fmt(v.b - v.a))
       btn.title = v.name
       btn.className = nv ? 'nv' : ''
       btn.onclick = () => {
@@ -851,7 +878,12 @@ async function select(e) {
       if (value == null) return
       const el = document.createElement('div'),
         label = document.createElement('small')
-      label.textContent = key
+      label.title = key
+      label.textContent = ({deviceId:'GPU',streamId:'Stream',correlationId:'Correlation ID',
+        contextId:'Context',registersPerThread:'每线程寄存器', staticSharedMemory:'静态共享内存',
+        dynamicSharedMemory:'动态共享内存',localMemoryPerThread:'每线程本地内存',
+        localMemoryTotal:'本地内存总量',gridId:'Grid ID',launchType:'Launch type',graphId:'Graph ID',
+        graphNodeId:'Graph node ID'})[key] || key
       el.append(label, document.createTextNode(String(value)))
       grid.append(el)
     }
@@ -926,11 +958,12 @@ function zoom(f, c = (L + H) / 2) {
 }
 $('more').onclick = () => zoom(0.25)
 $('less').onclick = () => zoom(4)
-$('fit').onclick = () => setView(A, B)
+$('fit').onclick = () => { remember(); setView(A, B) }
 $('prev').onclick = () => locate(false, true)
 $('fold').onclick = () => {
   folded = !folded
   $('fold').textContent = folded ? '展开 NVTX' : '折叠 NVTX'
+  buildTrackMenu()
   render()
 }
 $('next').onclick = () => locate(false)
@@ -941,13 +974,145 @@ $('first').onclick = () => {
 }
 $('search').oninput = () => { cursor = null }
 $('search').onkeydown = (e) => {
-  if (e.key === 'Enter') locate(false)
+  if (e.key === 'Enter' && !e.isComposing) locate(false,e.shiftKey)
 }
-map.onclick = (e) => {
-  const m = A + (e.offsetX / map.clientWidth) * (B - A),
-    half = Math.min((B - A) / 20, (H - L) / 2)
+const root = document.documentElement
+const lightMode = () => root.dataset.mode ? root.dataset.mode === 'light' : root.classList.contains('light')
+const muted = new Set()
+let pointerFraction = .5, overviewDrag, resizeStart
+const icons = {
+  mode:'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20 M12 2v20 M15 5v14 M18 8v8',
+  keys:'M9 8a3 3 0 1 1 5 2l-2 2v2 M12 17v.1 M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20',
+  pick:'M2 19V5h7l2 3h10v3M2 19h17l3-8H5Z',
+  back:'M10 5 3 12l7 7M3 12h12q5 0 5 6',
+  fit:'M8 4H4v16h4M16 4h4v16h-4M8 12h8',
+  less:'M5 12h14',more:'M5 12h14M12 5v14',
+  prev:'M6 15l6-6 6 6',next:'M6 9l6 6 6-6',
+  collapse:'M6 9l6 6 6-6',
+  tracks:'M3 5h5m5 0h8M3 12h12m4 0h2M3 19h2m5 0h11M8 3h4v4H8zM15 10h4v4h-4zM5 17h4v4H5z'
+}
+for (const [id, d] of Object.entries(icons)) {
+  const button = $(id)
+  const svg = document.createElementNS('http://www.w3.org/2000/svg','svg')
+  const path = document.createElementNS(svg.namespaceURI,'path')
+  svg.setAttribute('viewBox','0 0 24 24')
+  svg.setAttribute('aria-hidden','true')
+  for (const [name,value] of Object.entries({d,fill:'none',stroke:'currentColor','stroke-width':'1.8','stroke-linecap':'round','stroke-linejoin':'round'}))
+    path.setAttribute(name,value)
+  svg.append(path)
+  if (!['pick','fit','tracks'].includes(id)) {
+    button.setAttribute('aria-label',button.title)
+    button.replaceChildren()
+  }
+  button.prepend(svg)
+}
+$('mode').onclick = () => {
+  root.dataset.mode = lightMode() ? 'dark' : 'light'
+  render()
+}
+function closeMenus() {
+  for (const id of ['help','trackMenu']) $(id).hidden = true
+  for (const id of ['keys','tracks']) $(id).setAttribute('aria-expanded','false')
+}
+for (const [id, panel] of [['keys','help'],['tracks','trackMenu']]) {
+  $(id).onclick = () => {
+    const menu = $(panel), opening = menu.hidden
+    closeMenus()
+    if (!opening) return
+    const r = $(id).getBoundingClientRect()
+    menu.hidden = false
+    $(id).setAttribute('aria-expanded','true')
+    menu.style.left = clamp(r.left, 4, innerWidth - menu.offsetWidth - 6) + 'px'
+    menu.style.top = Math.max(4, Math.min(r.bottom + 5, innerHeight - menu.offsetHeight - 4)) + 'px'
+  }
+}
+document.addEventListener('pointerdown', e => {
+  if (!e.target.closest('.popup,#keys,#tracks')) closeMenus()
+})
+function buildTrackMenu() {
+  const list = $('trackMenu')
+  list.replaceChildren()
+  tracks.forEach((t,i) => {
+    const line = document.createElement('label')
+    const cb = document.createElement('input')
+    cb.type = 'checkbox'
+    cb.checked = !muted.has(i)
+    cb.onchange = () => {
+      if (!cb.checked && muted.size === tracks.length - 1) { cb.checked = true; return }
+      if (cb.checked) muted.delete(i)
+      else muted.add(i)
+      $('tracks').classList.toggle('on', muted.size > 0)
+      drawKernelList()
+      render()
+    }
+    line.append(cb,t.label + '  ·  ' + t.n.toLocaleString())
+    list.append(line)
+  })
+  for (const id of ['first','fold']) {
+    const shortcut = document.createElement('button')
+    shortcut.textContent = $(id).textContent
+    shortcut.onclick = () => { closeMenus(); $(id).click() }
+    list.append(shortcut)
+  }
+}
+function openDock(open) {
+  $('dock').classList.toggle('closed', !open)
+  $('collapse').setAttribute('aria-expanded',String(open))
+}
+$('collapse').onclick = () => openDock($('dock').classList.contains('closed'))
+$('split').onpointerdown = e => {
+  e.preventDefault()
+  resizeStart = { y:e.clientY, height:$('dock').offsetHeight }
+  $('split').setPointerCapture(e.pointerId)
+}
+$('split').onpointermove = e => {
+  if (!resizeStart) return
+  openDock(true)
+  const height = clamp(resizeStart.height + resizeStart.y - e.clientY, 100, document.querySelector('main').clientHeight - 280)
+  $('dock').style.height = height + 'px'
+}
+$('split').onlostpointercapture = () => { resizeStart = null }
+const plotObserver = new ResizeObserver(() => { if (model && canvas.clientWidth) render() })
+plotObserver.observe($('plot'))
+const mapTime = x => A + clamp(x / map.clientWidth, 0, 1) * (B - A)
+function mapAction(x) {
+  const l = (L-A)/(B-A)*map.clientWidth, h = (H-A)/(B-A)*map.clientWidth
+  if (h-l > 15 && Math.abs(x-l) <= 6) return 'start'
+  if (h-l > 15 && Math.abs(x-h) <= 6) return 'end'
+  return x >= l && x <= h && (L>A || H<B) ? 'pan' : 'range'
+}
+map.onpointerdown = e => {
+  if (e.button !== 0) return
+  overviewDrag = { x:e.offsetX, l:L, h:H, mode:mapAction(e.offsetX), moved:false }
+  map.setPointerCapture(e.pointerId)
+}
+map.onpointermove = e => {
+  const d = overviewDrag
+  if (!d) {
+    const mode = mapAction(e.offsetX)
+    map.style.cursor = mode === 'pan' ? 'grab' : mode === 'range' ? 'crosshair' : 'ew-resize'
+    return
+  }
+  if (!d.moved && Math.abs(e.offsetX-d.x)<3) return
+  if (!d.moved) remember()
+  d.moved = true
+  const from = mapTime(d.x), to = mapTime(e.offsetX)
+  if (d.mode === 'pan') setView(d.l + to - from, d.h + to - from)
+  else if (d.mode === 'start') setView(Math.min(to,d.h-10),d.h)
+  else if (d.mode === 'end') setView(d.l,Math.max(to,d.l+10))
+  else setView(Math.min(from,to),Math.max(from,to))
+}
+map.onpointerup = e => {
+  const d = overviewDrag
+  overviewDrag = null
+  if (!d || d.moved) return
+  remember()
+  const m = mapTime(e.offsetX), half = Math.min((B - A) / 20, (H - L) / 2)
   setView(m - half, m + half)
 }
+map.onpointercancel = () => { overviewDrag = null }
+map.ondblclick = () => setView(A,B)
+
 canvas.onwheel = (e) => {
   if (e.offsetX < pad) return
   e.preventDefault()
@@ -985,6 +1150,7 @@ canvas.onpointerdown = (e) => {
   drag = { preview, x: e.offsetX, cur: e.offsetX, box: boxMode || e.shiftKey, l: L, h: H }
 }
 canvas.onpointermove = (e) => {
+  pointerFraction = clamp((e.offsetX-pad)/Math.max(1,canvas.clientWidth-pad),0,1)
   if (drag) {
     drag.cur = e.offsetX
     const delta = ((drag.x - drag.cur) * (drag.h - drag.l)) / (canvas.clientWidth - pad)
@@ -1006,7 +1172,7 @@ canvas.onpointermove = (e) => {
     return
   }
   const kernel = tracks.find(t => t.label === 'Kernel')
-  if (tracks[0] !== kernel || !kernel || kernel.slice?.rows || e.offsetX < pad ||
+  if (muted.has(0) || tracks[0] !== kernel || !kernel || kernel.slice?.rows || e.offsetX < pad ||
       e.offsetY < 32 || e.offsetY >= 32 + rowH) return
   const token = tipId
   const at = Math.round(time(e.offsetX))
@@ -1022,7 +1188,7 @@ canvas.onpointermove = (e) => {
     } catch { /* The density plot stays usable without hover details. */ }
   }, 100)
 }
-canvas.onpointerleave = hideTip
+canvas.onpointerleave = () => { pointerFraction = .5; hideTip() }
 window.addEventListener('scroll', hideTip, true)
 window.addEventListener('blur', hideTip)
 canvas.onpointercancel = () => {
@@ -1069,18 +1235,39 @@ canvas.ondblclick = (e) => {
 function unfocus() {
   clearSelection()
   if (tab === 'detail') $('note').textContent = ''
+  document.querySelector('main').classList.toggle('full', L === A && H === B)
   render()
 }
 $('unfocus').onclick = unfocus
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
-    if (focusKey && !drag && !boxMode) unfocus()
+    if (!$('trackMenu').hidden || !$('help').hidden) return closeMenus()
+    if (e.target.matches('input,select')) return e.target.blur()
+    if ((selected || marker) && !drag && !boxMode) unfocus()
     toggleBox(false)
     drag = null
     render()
     return
   }
-  if (e.target.tagName === 'INPUT' || !stack.length || !['ArrowUp', 'ArrowDown'].includes(e.key))
+  if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing || e.target.matches('input,select,textarea')) return
+  const key = e.key.toLowerCase()
+  if (key === '?') { e.preventDefault(); return $('keys').click() }
+  if (!model || drag || overviewDrag) return
+  if (key === '/') { e.preventDefault(); $('search').focus(); $('search').select(); return }
+  if (['w','s','a','d','f','0'].includes(key)) {
+    e.preventDefault()
+    if (key === 'f' && !selected) return
+    if (!e.repeat) remember()
+    if (key === 'f') focus(selected)
+    else if (key === '0') setView(A,B)
+    else if (key === 'w' || key === 's') zoom(key === 'w' ? .6 : 1/.6, L+(H-L)*pointerFraction)
+    else {
+      const dx = (H-L)*(key === 'a' ? -.2 : .2)
+      setView(L+dx,H+dx)
+    }
+    return
+  }
+  if (!stack.length || !['ArrowUp', 'ArrowDown'].includes(e.key))
     return
   e.preventDefault()
   index = (index + (e.key === 'ArrowDown' ? 1 : -1) + stack.length) % stack.length
@@ -1117,6 +1304,8 @@ async function switchTo(key) {
   clearTimeout(tabTimer)
   const ticket = ++queryId
   tab = key
+  openDock(true)
+  $('panels').scrollTop = 0
   for (const b of document.querySelectorAll('[data-tab]'))
     b.classList.toggle('on', b.dataset.tab === key)
   $('info').hidden = key !== 'detail'
@@ -1190,6 +1379,7 @@ async function switchTo(key) {
             remember()
             clearSelection()
             marker = v
+            $('info').classList.remove('empty')
             switchTo('detail')
             setView(v.a - v.d * 0.2, v.b + v.d * 0.2)
             $('name').textContent = 'GPU ' + v.gpu + ' · ' + fmt(v.d) + ' 未记录到计算或复制事件'

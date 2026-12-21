@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "nsys-viewer",
   "name": "Nsight Systems",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "View CUDA timelines, inspect NVTX ranges and compare Nsight Systems reports locally on Windows.",
   "execution": "trusted-worker",
   "pluginApi": 1,
