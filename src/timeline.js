@@ -523,6 +523,12 @@ api.document.onDidChange(async (d) => {
   showPaths(false)
   pathBox.value = ''
   try {
+    if (d.content.kind === 'localReport') {
+      pathBox.value = d.content.path
+      pathBox.oninput()
+      await start()
+      return
+    }
     if (d.content.kind === 'text') {
       $('native').disabled = true
       $('source').textContent = '本地报告'
@@ -729,17 +735,18 @@ function render() {
   const w = canvas.clientWidth,
     usable = Math.max(w - pad, 1)
   const light = lightMode()
+  const theme = window.nsysTheme || {}
   const m = context(map, 40)
   const mw = map.clientWidth
   const left = mw*(L-A)/(B-A), right = mw*(H-A)/(B-A)
   const ocean = m.createLinearGradient(0,0,0,40)
-  ocean.addColorStop(0, light ? '#099887' : '#47d7bf')
-  ocean.addColorStop(1, light ? '#82dace' : '#166f72')
+  ocean.addColorStop(0, theme.accent || (light ? '#099887' : '#47d7bf'))
+  ocean.addColorStop(1, theme.bar || (light ? '#82dace' : '#166f72'))
   hist(m, tracks[0].hist, 0, 4, mw, 32, ocean)
-  m.fillStyle = light ? '#edf3f7aa' : '#0a11199e'
+  m.fillStyle = theme.mask || (light ? '#edf3f7aa' : '#0a11199e')
   m.fillRect(0, 0, left, 40)
   m.fillRect(right, 0, mw-right, 40)
-  m.strokeStyle = light ? '#00796f' : '#67dac8'
+  m.strokeStyle = theme.accent || (light ? '#00796f' : '#67dac8')
   m.strokeRect(left+.5, 1, Math.max(2,right-left-1), 38)
   m.fillStyle = m.strokeStyle
   for (const x of [left,right]) m.fillRect(clamp(x-2,0,mw-4),11,4,18)
@@ -781,17 +788,17 @@ function render() {
   laneKeys = lanes.map((v) => v.key)
   const height = 32 + lanes.length * rowH,
     g = context(canvas, height)
-  g.fillStyle = light ? '#ffffff' : '#101722'
+  g.fillStyle = theme.bg || (light ? '#ffffff' : '#101722')
   g.fillRect(0, 0, w, height)
-  g.font = '12px Consolas, monospace'
-  g.fillStyle = light ? '#40536b' : '#9baec5'
+  g.font = '12px ' + (theme.mono || 'Consolas, monospace')
+  g.fillStyle = theme.hint || (light ? '#40536b' : '#9baec5')
   g.fillText(H - L < 1000000 ? '起点 + ns' : '相对时间', 8, 20)
   const count = Math.max(1, Math.floor(usable / 115))
   for (let j = 0; j < count; j++) {
     const x = pad + (usable * j) / count
-    g.fillStyle = light ? '#e5eaf2' : '#324052'
+    g.fillStyle = theme.line || (light ? '#e5eaf2' : '#324052')
     g.fillRect(x, 0, 1, height)
-    g.fillStyle = light ? '#485972' : '#b8c9df'
+    g.fillStyle = theme.text || (light ? '#485972' : '#b8c9df')
     g.fillText(
       H - L < 1000000
         ? j
@@ -804,22 +811,22 @@ function render() {
   }
   const ruler = context($('ruler'),32)
   ruler.drawImage(canvas,0,0,canvas.width,Math.round(32*(devicePixelRatio || 1)),0,0,w,32)
-  g.font = '12px system-ui'
+  g.font = '12px ' + (theme.font || 'system-ui')
   hits = []
   lanes.forEach(({ i, t, lane, rows, key, depth }, k) => {
     const y = 32 + k * rowH,
-      c = (light ? lightColors : colors)[i]
-    g.fillStyle = light ? '#f6f8fb' : '#161f2e'
+      c = theme.lanes?.[i] || (light ? lightColors : colors)[i]
+    g.fillStyle = theme.surface || (light ? '#f6f8fb' : '#161f2e')
     g.fillRect(0, y, pad, rowH - 1)
     g.fillStyle = c
     g.fillRect(0,y+6,3,rowH-12)
-    g.font = '600 12px system-ui'
+    g.font = '600 12px ' + (theme.font || 'system-ui')
     g.fillText((key && !depth ? (hiddenLanes.has(key) ? '▸ ' : '▾ ') : '') + t.label, 7, y + 18)
-    g.font = '12px system-ui'
-    g.fillStyle = light ? '#526377' : '#97a8bc'
+    g.font = '12px ' + (theme.font || 'system-ui')
+    g.fillStyle = theme.hint || (light ? '#526377' : '#97a8bc')
     g.fillText(lane || (!t.slice ? '读取中' : t.slice.rows ? '无事件' :
       L === A && H === B ? t.n.toLocaleString() + ' 次' : '密度'), 8, y + 36, pad-13)
-    g.fillStyle = light ? '#dce3ed' : '#2a374a'
+    g.fillStyle = theme.line || (light ? '#dce3ed' : '#2a374a')
     g.fillRect(0, y, w, 1)
     if (!t.slice?.rows) {
       const vals = Array(t.slice?.count || 512).fill(0)
@@ -859,26 +866,26 @@ function render() {
         g.strokeRect(x + 0.5, y + 4.5, width - 1, rowH - 9)
       }
       if (active || related) {
-        g.strokeStyle = active ? (light ? '#142e4c' : '#fff') : '#e0a220'
+        g.strokeStyle = active ? (theme.text || (light ? '#142e4c' : '#fff')) : theme.marker || ('#e0a220')
         g.lineWidth = 2
         g.strokeRect(x + 1, y + 5, Math.max(1, width - 2), rowH - 10)
         g.lineWidth = 1
       }
       let readable = false
       if (width > 32) {
-        g.fillStyle = light ? '#132843' : '#f4f8ff'
+        g.fillStyle = theme.text || (light ? '#132843' : '#f4f8ff')
         const title = kernel ? kernelLabel(label, signature) : t.label === 'NVTX' ? label.split('/').pop() : label
         if (!kernel) drawLabel(g, title, x + 6, y + 28, width - 11)
         else {
           g.save()
-          g.font = '600 13px Consolas, monospace'
+          g.font = '600 13px ' + (theme.mono || 'Consolas, monospace')
           if (g.measureText(title).width <= width - 11) {
             readable = true
             const meta = [fmt(e.b - e.a), precision(signature || '')].filter(Boolean).join(' · ')
-            g.font = '12px system-ui'
+            g.font = '12px ' + (theme.font || 'system-ui')
             const twoLines = width >= 92 && g.measureText(meta).width <= width - 11
             if (twoLines) g.fillText(meta, x + 6, y + 37)
-            g.font = '600 13px Consolas, monospace'
+            g.font = '600 13px ' + (theme.mono || 'Consolas, monospace')
             g.fillText(title, x + 6, y + (twoLines ? 22 : 28))
           }
           g.restore()
@@ -906,7 +913,7 @@ function render() {
       const X=dest.x+dest.width/2, Y=dest.y+rowH/2
       const dir=Y<y?-1:1
       g.save()
-      g.strokeStyle=light?'#02645e':'#6af6da'
+      g.strokeStyle=theme.accent || (light?'#02645e':'#6af6da')
       g.lineWidth=1.7
       g.setLineDash(link.record?[3,3]:[])
       g.beginPath()
@@ -924,12 +931,12 @@ function render() {
       right = pad + usable * clamp((marker.b - L) / (H - L), 0, 1)
     g.fillStyle = '#ffbb4424'
     g.fillRect(x, 32, right - x, height - 32)
-    g.fillStyle = '#ffbb44'
+    g.fillStyle = theme.marker || ('#ffbb44')
     g.fillRect(x, 32, 1, height - 32)
     g.fillRect(right, 32, 1, height - 32)
   }
   if (drag?.box) {
-    g.fillStyle = '#95d5ff45'
+    g.fillStyle = theme.selection || ('#95d5ff45')
     g.fillRect(drag.x, 0, drag.cur - drag.x, height)
   }
 }

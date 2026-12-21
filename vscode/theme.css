@@ -1,0 +1,48 @@
+/* Scope overrides to this webview. Canvas reads the same resolved tokens. */
+body {
+  color-scheme: dark;
+  --bg: var(--vscode-editor-background);
+  --base: var(--bg);
+  --surface: var(--vscode-sideBar-background, var(--bg));
+  --text: var(--vscode-editor-foreground, var(--vscode-foreground));
+  --hint: var(--vscode-descriptionForeground, var(--text));
+  --line: var(--vscode-panel-border, color-mix(in srgb, var(--text) 16%, var(--bg)));
+  --edge: var(--vscode-contrastBorder, var(--vscode-input-border, var(--line)));
+  --accent: var(--vscode-textLink-foreground, var(--vscode-focusBorder));
+  --wash: var(--vscode-list-hoverBackground, var(--surface));
+  --bar: color-mix(in srgb, var(--accent) 24%, var(--bg));
+  --primary: var(--vscode-button-background);
+  --shadow: 0 3px 12px var(--vscode-widget-shadow, transparent);
+  --mono: var(--vscode-editor-font-family, monospace);
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size);
+  scrollbar-color: var(--vscode-scrollbarSlider-background) transparent;
+}
+body:is(.vscode-light,.vscode-high-contrast-light) { color-scheme: light }
+#mode { display:none }
+header { border-bottom:1px solid var(--line); padding:6px 2px }
+header strong { font-size:14px; letter-spacing:normal }
+.mark > rect { fill:var(--surface) }
+.mark g { fill:var(--accent) }
+.mark g:nth-child(3) { fill:var(--text) }
+#source { font-weight:400; color:var(--hint) }
+.card,.group,#keys,body:has(main[hidden]) #msg {
+  border:none; border-radius:0; box-shadow:none; background:var(--bg);
+}
+#dock { border-top:1px solid var(--line) }
+button,input,select,.search,.group button,.search button,#stats,#hover,.popup { border-radius:3px }
+button:hover:not(:disabled) { background:var(--vscode-toolbar-hoverBackground,var(--wash)); color:var(--text) }
+#pick,#load,#compare { color:var(--vscode-button-foreground); font-weight:400 }
+#pick:hover,#load:hover,#compare:hover { background:var(--vscode-button-hoverBackground); color:var(--vscode-button-foreground) }
+input,select,.search { background:var(--vscode-input-background); color:var(--vscode-input-foreground) }
+input::placeholder { color:var(--vscode-input-placeholderForeground) }
+select { background:var(--vscode-dropdown-background); color:var(--vscode-dropdown-foreground) }
+:focus-visible { outline:1px solid var(--vscode-focusBorder) }
+.search:focus-within { border-color:var(--vscode-focusBorder) }
+#tools button { font-weight:400 }
+#tools button.on { color:var(--vscode-panelTitle-activeForeground,var(--text)); border-color:var(--vscode-panelTitle-activeBorder,var(--accent)) }
+#kernelList button:not(.active) { border-color:transparent }
+#kernelList span,#stats small { font-family:var(--vscode-font-family) }
+#scope,#spanText,#kernelList button,#selectionStats b,#stats div,#signature,td:not(:first-child),#top button,kbd { font-family:var(--mono) }
+#hover,.popup { background:var(--vscode-editorWidget-background,var(--bg)); border-color:var(--vscode-widget-border,var(--edge)) }
+body:is(.vscode-high-contrast,.vscode-high-contrast-light) :is(button,input,select,.search) { border:1px solid var(--edge) }

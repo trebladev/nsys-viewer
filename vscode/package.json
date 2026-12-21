@@ -1,0 +1,53 @@
+{
+  "name": "nsys-viewer",
+  "displayName": "Nsight Systems Viewer",
+  "publisher": "trebladev",
+  "description": "Inspect CUDA and NVTX timelines and compare NVIDIA Nsight Systems reports on Windows.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/trebladev/nsys-viewer.git"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "extensionKind": [
+    "ui"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    },
+    "virtualWorkspaces": {
+      "supported": false
+    }
+  },
+  "main": "./extension.cjs",
+  "icon": "src/trace.png",
+  "contributes": {
+    "customEditors": [
+      {
+        "viewType": "nsys.timeline",
+        "displayName": "Nsight Systems",
+        "selector": [
+          {
+            "filenamePattern": "*.nsys-rep"
+          },
+          {
+            "filenamePattern": "*.nsys-view"
+          }
+        ],
+        "priority": "default"
+      }
+    ],
+    "commands": [
+      {
+        "command": "nsys.open",
+        "title": "Nsight Systems: 打开报告"
+      }
+    ]
+  },
+  "files": [
+    "extension.cjs",
+    "src/**"
+  ]
+}

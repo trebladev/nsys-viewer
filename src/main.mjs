@@ -81,14 +81,28 @@ export async function deactivate() {
   await closeReaders()
 }
 export default function activate(orca) {
-  const jobs = new Map()
   const root = path.join(os.homedir(), 'AppData', 'Local', 'OrcaNsys', 'v3')
   fs.mkdirSync(root, { recursive: true })
   const validate = file => file?.startsWith('ssh://') ? parseSSH(file).uri : report(file)
   const preview = registerShortcut(orca, root, validate)
   stopPreview = startAutoPreview(orca, root, preview)
+  registerViewer(orca, root, validate)
+}
+
+export function registerViewer(host, root, validate) {
+  const jobs = new Map()
   const inflight = new Map()
   async function load(j) {
+    if (j.copyReport) {
+      try {
+        await j.copyReport(j.src, state => { j.state = state })
+        j.controller.signal.throwIfAborted()
+        j.localCopy = j.src
+      } catch (error) {
+        await fs.promises.unlink(j.src).catch(() => {})
+        throw error
+      }
+    }
     if(!j.remote) return loadLocal(j)
     const progress=state=>{j.state=state}
     const signal=j.controller.signal
@@ -208,7 +222,7 @@ export default function activate(orca) {
     }
   }
   const handle = (key, fn) =>
-    orca.panels.handle(key, async (input, context) => {
+    host.panels.handle(key, async (input, context) => {
       try {
         return await fn(input, context)
       } catch (e) {
@@ -265,21 +279,32 @@ export default function activate(orca) {
     if(j?.remote && j.state!=='done') j.controller.abort()
     return {ok:true}
   })
-  handle('begin', ({ file, mode }) => {
-    const src = file ? validate(file) : null
+  handle('begin', ({ file, mode }, context) => {
+    const copyReport = context?.copyReport
+    const src = file && !copyReport ? validate(file) : null
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orca-nsys-'))
     const id = path.basename(dir)
     jobs.set(id, {
       dir,
+      copyReport,
       src: src || path.join(dir, 'report.nsys-rep'),
       upload: !src, remote:src?.startsWith('ssh://'),mode,controller:new AbortController(),
       state: 'ready',
     })
-    setTimeout(() => {
+    const expire = () => {
       try {
         clean(id)
       } catch {}
-    }, 3600000).unref()
+    }
+    const timer = setTimeout(expire, 3600000)
+    timer.unref()
+    if (copyReport) context.onClose(() => {
+      const job = jobs.get(id)
+      if (!job) return
+      clearTimeout(timer)
+      job.controller.abort()
+      Promise.resolve(job.done).then(expire, expire)
+    })
     return { id }
   })
   handle('chunk', ({ id, data }) => {
@@ -291,6 +316,7 @@ export default function activate(orca) {
   })
   handle('native', async ({ id }) => {
     const j = jobs.get(id)
+    if (j?.copyReport && !j.localCopy) throw Error('请先加载远端报告')
     if(j.remote && !j.localCopy)throw Error('请先选择 SSH 本地解析再用 NVIDIA 打开')
     const child = spawn(tools().ui, [report(j.localCopy||j.src)], { detached: true, stdio: 'ignore' })
     await new Promise((ok, fail) => {
@@ -354,7 +380,7 @@ export default function activate(orca) {
     j.done = load(j)
       .then(({ viewer, totals, key, cached, source }) => {
         retain(key, viewer)
-        viewer.warm().catch(() => orca.log('密度索引不可用，使用概览'))
+        viewer.warm().catch(() => host.log('密度索引不可用，使用概览'))
         return timeline ? { ...viewer.info, totals, key, cached, source:source||null } : totals
       })
       .then((result) => {

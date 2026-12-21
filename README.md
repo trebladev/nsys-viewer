@@ -1,10 +1,22 @@
-# Nsight Systems Viewer for Orca
+# Nsight Systems Viewer for Orca and VS Code
 
-Explore NVIDIA Nsight Systems reports inside [Orca](https://github.com/stablyai/orca) on Windows. The plugin supports local and SSH report analysis, uses installed NVIDIA tools and provides a Chinese UI. It is an independent project.
+Explore NVIDIA Nsight Systems reports in [Orca](https://github.com/stablyai/orca) and VS Code on Windows. The plugin supports local and SSH report analysis, uses installed NVIDIA tools and provides a Chinese UI. It is an independent project.
 
-在 Orca 编辑器里查看 `.nsys-rep`，从 CUDA Kernel 定位到启动它的 Runtime API 和对应的 NVTX 范围。支持按区间统计、识别 GPU 活动空隙和对比两份报告。
+在 Orca 和 VS Code 中查看 `.nsys-rep`，从 CUDA Kernel 定位到启动它的 Runtime API 和对应的 NVTX 范围。支持按区间统计、识别 GPU 活动空隙和对比两份报告。VS Code 版跟随编辑器主题。
 
-## 安装
+## 一次构建两个安装包
+
+在仓库根目录使用 Node.js 22 或更高版本运行 `npm ci`，再运行 `npm run build`。版本号统一取自 `orca-plugin.json`。构建依赖只用于打包。可用 `npm test` 运行测试。
+
+- **VS Code（Windows x64）** 在扩展面板选择“从 VSIX 安装”，选中 `dist/nsys-viewer-<版本>.vsix`。在可信工作区打开本地 .nsys-rep 或 .nsys-view，或从命令面板运行“Nsight Systems: 打开报告”。支持双击 Remote - SSH 文件树中的报告。
+- **Orca** 将 `dist/nsys-viewer-<版本>-orca.zip` 解压到独立目录，在解压目录内运行 `orca plugin install . --json`，按照提示审核权限。
+- 两端本地解析都需要下文所述的完整 NVIDIA Nsight Systems 安装。
+
+## VS Code Remote - SSH
+
+在 VS Code 本机端安装 VSIX，连接 Remote - SSH 后，在可信工作区的资源管理器里双击 .nsys-rep 即可加载。插件通过当前连接将完整报告复制到 Windows 临时目录，校验后用本机 Nsight Systems 解析，关闭标签页后清理临时副本。请预留报告和 SQLite 缓存所需的磁盘空间。若报告不能下载，请勿双击，改用命令面板打开插件，点 SSH 并选择「远端解析」，该模式使用独立的本机 OpenSSH。
+
+## 从源码安装 Orca 版
 
 - Windows x64，Orca 桌面版 1.4.291 或更高版本，终端能运行 `orca`。
 - 完整安装 NVIDIA Nsight Systems。已在 2026.2.1 上验证。插件在 `%ProgramFiles%\NVIDIA Corporation\Nsight Systems <版本>` 下查找 `nsys.exe`、`sqlite3.exe` 和 `nsys-ui.exe`。
