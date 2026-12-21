@@ -311,13 +311,46 @@ function fmt(n) {
         : Math.round(n) + ' ns'
 }
 async function rpc(key, input) {
-  const r = await api.plugin.request(key, input, { timeoutMs: 120000 })
-  if (r.error) throw Error(r.error)
-  return r
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const r = await api.plugin.request(key, input, { timeoutMs: 120000 })
+      if (r.error) throw Error(r.error)
+      return r
+    } catch (e) {
+      // Orca rejects excess requests before dispatch. Never retry ambiguous timeouts.
+      if (attempt >= (key === 'chunk' ? 70 : 6) || !/^(请求过多|too many requests)$/i.test(e.message || String(e))) throw e
+      await new Promise(resolve => setTimeout(resolve, Math.min(1000, 150 * 2 ** attempt)))
+    }
+  }
 }
 function error(e) {
   msg.textContent = e.message || String(e)
 }
+let sshJob
+function cancelTransfer(){
+  if(sshJob)rpc('cancelSSH',sshJob).catch(()=>{})
+  sshJob=null
+  $('stopSSH').hidden=true
+}
+$('stopSSH').onclick=cancelTransfer
+async function fillHosts(){
+  if($('sshHost').options.length>1)return
+  const {hosts}=await rpc('sshAliases',{})
+  for(const name of hosts)$('sshHost').add(new Option(name,name))
+}
+$('sshOpen').onclick=async()=>{
+  showPaths(true)
+  await fillHosts()
+  $('sshHost').focus()
+}
+$('sshHost').onchange=()=>{
+  const host=$('sshHost').value
+  const raw=pathBox.value.replace(/^ssh:\/\/[^/]+/,'')
+  pathBox.value=host?'ssh://'+host+(raw.startsWith('/')?raw:'/'):raw
+  pathBox.oninput()
+  pathBox.focus()
+}
+$('sshMode').onchange=()=>{ if(src.startsWith('ssh://')) job=null }
 async function start(native = false) {
   const token = seq
   if (!native) {
@@ -328,12 +361,18 @@ async function start(native = false) {
   $('load').disabled = $('native').disabled = true
   try {
     if (!job) {
-      const j = await rpc('begin', { file: src })
+      const j = await rpc('begin', { file: src, mode:$('sshMode').value })
+      if(seq===token && src.startsWith('ssh://')){
+        sshJob=j
+        $('stopSSH').hidden=false
+      }
       if (bytes) {
-        for (let i = 0; i < bytes.length; i += 65536) {
+        // Leave room for base64 and the JSON envelope within the 64 KiB message budget.
+        const chunkSize = 5 * 8192
+        for (let i = 0; i < bytes.length; i += chunkSize) {
           if (seq !== token) return
           let s = ''
-          for (let k = i; k < Math.min(i + 65536, bytes.length); k += 8192)
+          for (let k = i; k < Math.min(i + chunkSize, bytes.length); k += 8192)
             s += String.fromCharCode(...bytes.subarray(k, k + 8192))
           await rpc('chunk', { id: j.id, data: btoa(s) })
           msg.textContent = '准备文件 ' + Math.floor((i * 100) / bytes.length) + '%'
@@ -364,8 +403,11 @@ async function start(native = false) {
     error(e)
   } finally {
     if (token === seq) {
+      sshJob=null
+      $('stopSSH').hidden=true
       $('resume').hidden = !src && !bytes
-      $('load').disabled = $('native').disabled = false
+      $('load').disabled = false
+      $('native').disabled = model?.source==='SSH 远端解析'
     }
   }
 }
@@ -379,6 +421,7 @@ $('toggle').onclick = () => {
   if (!$('paths').hidden) pathBox.focus()
 }
 function resetView() {
+  cancelTransfer()
   seq++
   epoch++
   clearTimeout(timer)
@@ -402,6 +445,9 @@ function resetView() {
 pathBox.oninput = () => {
   resetView()
   src = pathBox.value.trim().replace(/^"(.*)"$/, '$1')
+  const alias=/^ssh:\/\/([^/]+)/.exec(src)?.[1]||''
+  $('sshHost').value=alias
+  if(alias)fillHosts().then(()=>{if(src.startsWith('ssh://'+alias+'/'))$('sshHost').value=alias}).catch(()=>{})
   $('source').textContent = src.split(/[\\/]/).pop() || '时间线'
   $('native').disabled = !src
   msg.textContent = '按 Enter 加载时间线，或点击「打开报告」。'
@@ -459,13 +505,19 @@ async function receiveShortcut() {
     lastRequest = request.id
     pathBox.value = request.file
     pathBox.oninput()
+    if(request.choose){
+      await fillHosts()
+      showPaths(true)
+      msg.textContent='无法确认当前 SSH 主机，请选择报告所属主机后点加载。'
+      return
+    }
     await start()
   } catch (e) {
     if (token === seq) error(e)
   }
 }
 api.plugin.on('reportReady', receiveShortcut)
-api.document.onDidChange((d) => {
+api.document.onDidChange(async (d) => {
   shortcutToken = lastRequest = ''
   resetView()
   showPaths(false)
@@ -507,6 +559,23 @@ api.document.onDidChange((d) => {
       pathBox.oninput()
       msg.textContent = '确认上方路径来自可信来源，点击加载时间线。原报告保持只读。'
     } else {
+      if (data.length > 3 * 1024 ** 2 && globalThis.crypto?.subtle) {
+        const token = seq
+        msg.textContent = '正在核对当前报告路径…'
+        try {
+          const hash = await crypto.subtle.digest('SHA-256', data)
+          const digest = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('')
+          const result = await rpc('documentSource', {digest, size:data.length})
+          if (token !== seq) return
+          if (result.file) {
+            pathBox.value = result.file
+            pathBox.oninput()
+            start()
+            return
+          }
+        } catch { /* Unavailable path or SSH connection: use the bytes delivered by Orca. */ }
+        if (token !== seq) return
+      }
       bytes = data
       $('source').textContent = 'CUDA 时间线 · ' + (data.length / 1048576).toFixed(2) + ' MiB'
       start()
@@ -517,6 +586,10 @@ api.document.onDidChange((d) => {
   }
 })
 function init(r) {
+  if(r.source) {
+    $('source').textContent=r.source+' · '+src.slice(6)
+    $('source').title=src
+  } else $('source').title=''
   resetInsight()
   clearSelection()
   toggleBox(false)
@@ -1181,7 +1254,7 @@ map.onpointercancel = () => { overviewDrag = null }
 map.ondblclick = () => setView(A,B)
 
 canvas.onwheel = (e) => {
-  if (e.offsetX < pad) return
+  if (!e.ctrlKey || e.offsetX < pad) return
   e.preventDefault()
   zoom(Math.exp(clamp(e.deltaY * 0.005, -1, 1)), time(e.offsetX))
 }
@@ -1427,6 +1500,7 @@ function signalChart(label,values,summary,color,scale=0,items=[],sync=false) {
   }
   if(sync) {
     c.onwheel=e=>{
+      if (!e.ctrlKey) return
       e.preventDefault()
       $('extent').value='range'
       zoom(Math.exp(clamp(e.deltaY*.005,-1,1)),L+(H-L)*e.offsetX/c.clientWidth)
@@ -1753,7 +1827,11 @@ $('compare').onclick = async () => {
   const run = ++compareRun
   $('compare').disabled = true
   try {
-    const j = await rpc('begin', { file: input })
+    const j = await rpc('begin', { file: input, mode:$('sshMode').value })
+    if(input.startsWith('ssh://')){
+      sshJob=j
+      $('stopSSH').hidden=false
+    }
     await rpc('analyze', { ...j, timeline: true })
     while (tab === 'compare') {
       const p = await rpc('progress', { ...j, wait: true })
@@ -1770,6 +1848,7 @@ $('compare').onclick = async () => {
   } catch (e) {
     $('note').textContent = e.message
   } finally {
+    if (run===compareRun){sshJob=null;$('stopSSH').hidden=true}
     $('compare').disabled = false
   }
 }

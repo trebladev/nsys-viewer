@@ -1,6 +1,6 @@
 # Nsight Systems Viewer for Orca
 
-Explore NVIDIA Nsight Systems reports inside [Orca](https://github.com/stablyai/orca) on Windows. The plugin runs locally, uses the installed NVIDIA tools and provides a Chinese UI. It is an independent project.
+Explore NVIDIA Nsight Systems reports inside [Orca](https://github.com/stablyai/orca) on Windows. The plugin supports local and SSH report analysis, uses installed NVIDIA tools and provides a Chinese UI. It is an independent project.
 
 在 Orca 编辑器里查看 `.nsys-rep`，从 CUDA Kernel 定位到启动它的 Runtime API 和对应的 NVTX 范围。支持按区间统计、识别 GPU 活动空隙和对比两份报告。
 
@@ -18,6 +18,18 @@ orca plugin install . --json
 ```
 
 首次安装会要求授权。检查本地源码和 Orca 列出的权限，确认信任后运行返回的 `error.data.command`。插件的 `trusted-worker` 以当前用户身份运行，可访问本机文件并启动进程。只打开可信报告和入口文件。
+
+## SSH Remote（Windows → Linux）
+
+在 Orca 里打开已连接的 SSH 工作区，双击文件树中的 `.nsys-rep`。小报告直接在原标签中本地解析。前台辅助程序只在出现超限提示时接管，用当前工作区和主机列表核对路径。若桌面端仅报告本机工作区，则要求只有一台已连接 SSH 主机，且同名配对环境的工作区包含该路径。也可按 **Ctrl + Alt + N**。Orca 可能先显示超限消息，再切换到本地共享预览标签或该标签所在的工作区。无法确认主机时需手动选择，插件不会猜测主机。未超限且已由宿主交付完整内容的文件可直接本地解析。
+
+在预览顶部点 **SSH**，从本机 `~/.ssh/config` 选择主机并填写 Linux 绝对路径，或输入 `ssh://主机别名/路径/报告.nsys-rep`。保留路径里的原始空格。可在双报告对比的 B 输入框使用同样的地址。
+
+- **SSH 自动**　大于 64 MiB 优先远端解析，其余走下载。远端缺少工具、空间不足或导出失败时可能回退到本地，完整报告将写入本机。要求原文件留在服务器时请明确选「远端解析」。
+- **下载到本地解析**　通过 Windows OpenSSH 流式读取，临时文件校验大小及远端元数据后才发布到本机缓存。需要 Linux GNU stat、cat 和本机 NVIDIA 工具。
+- **远端解析**　通过 SSH 运行临时 Python 进程，使用远端 nsys 导出 SQLite 并按视口查询，全程不监听网络端口。需要 Python 3.9+、SQLite 3.35+、fcntl 和兼容的 nsys。优先使用 PATH 和常见 CUDA 安装目录中版本较新的 nsys。导出前检查可用空间，建议至少保留报告大小的六倍再加 1 GiB。远端缓存位于 `~/.cache/orca-nsys/v1`。本机保留主机名、路径、时间线元数据和统计摘要。
+- **连接**　使用 Windows OpenSSH 独立连接，不复用 Orca 的密码或会话。需要 SSH config 中明确的 Host 别名与 Orca SSH 主机名称一致，已验证主机密钥且可非交互登录。仅信任自己的主机和报告。空闲后关闭查询通道，后续按需重连。取消按钮停止进行中的 SSH 任务，不移除已经完成的缓存。
+- **缓存**　以主机别名、路径、设备、inode、大小、mtime 和 ctime 区分版本。下载缓存位于 `%LOCALAPPDATA%\OrcaNsys\v3\ssh-downloads`。本机及远端缓存不会自动清理，旧报告删除后缓存仍可能占用磁盘空间。
 
 ## 打开报告
 
@@ -49,7 +61,7 @@ orca plugin install . --json
 
 | 场景 | 操作 |
 | --- | --- |
-| 查看一次调用 | 滚轮缩放、拖动平移、双击聚焦。单击 Kernel 查看 Grid、Block、寄存器、共享内存和 Stream 等信息。 |
+| 查看一次调用 | Ctrl + 滚轮缩放、拖动平移、双击聚焦。单击 Kernel 查看 Grid、Block、寄存器、共享内存和 Stream 等信息。 |
 | 追踪 CPU 与 GPU 的关系 | 详情按钮可跳到同一进程、相同 correlation ID 的 CUDA Runtime API。NVTX 关联取该 API 开始时同一线程上的范围。 |
 | 分析一段迭代 | 点击 **框选** 后拖动，或按住 Shift 拖动。按名称、Grid 和 Block 或 Stream 分组，点击统计行定位最慢事件。 |
 | 查看空隙 | **GPU 空隙** 按设备合并各流记录的 Kernel、Memcpy、Memset 时间区间。点击行显示黄色标记。未记录活动不能单独证明硬件空闲。 |

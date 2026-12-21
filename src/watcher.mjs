@@ -56,9 +56,11 @@ class NsysPreview {
         if (name != null && name.Length > 3 && name[1] == ':' && Char.IsLetter(name[0]) &&
             (name[2] == '/' || name[2] == (char)92)) other = item;
         if (String.IsNullOrEmpty(name) || !name.EndsWith(".nsys-rep", ci) ||
-            name.Length < 12 || name[1] != ':' || !Char.IsLetter(name[0])) continue;
+            name.Length < 11 || name.IndexOfAny(new char[]{'\r','\n'}) >= 0) continue;
+        bool remote = name[0]=='/' && name[1]!='/';
+        if (!remote && (name[1] != ':' || !Char.IsLetter(name[0]))) continue;
         int pos = name.LastIndexOfAny(new char[] { '/', '\\' });
-        if (pos < 2 || (name[2] != '/' && name[2] != '\\')) continue;
+        if (!remote && (pos < 2 || (name[2] != '/' && name[2] != (char)92))) continue;
         if (file != null) return null;
         // Orca's header renders directory and filename as separate accessible text runs.
         Track(item);
@@ -120,13 +122,13 @@ class NsysPreview {
           if (!PreviewTabExists(hwnd)) { last = file; continue; }
           last = null;
         }
-        if (file.Equals(last, ci)) continue;
+        if (file.Equals(last, file.StartsWith("/") ? StringComparison.Ordinal : ci)) continue;
         Thread.Sleep(55);
         // Revalidate the exact header without another traversal of every control.
         if (hwnd != GetForegroundWindow() || header == null || header.Current.IsOffscreen) continue;
         string visibleName = header.Current.Name;
         int slash = Math.Max(visibleName.LastIndexOf('/'), visibleName.LastIndexOf((char)92));
-        if (slash < 2 || !file.Equals(visibleName.Substring(0, slash + 1) +
+        if (slash < 0 || !file.Equals(visibleName.Substring(0, slash + 1) +
             visibleName.Substring(slash + 1).TrimStart(' '), ci) || hwnd != GetForegroundWindow()) continue;
         Console.WriteLine(file);
         last = file;

@@ -17,7 +17,7 @@ const safe = (n) => {
   if (!Number.isSafeInteger(n)) throw Error('无效的时间范围')
   return n
 }
-export async function prepare(sql, db, progress, saved) {
+export async function prepare(sql, db, progress, saved, remote) {
   async function cli(q, signal) {
     signal?.throwIfAborted()
     const { stdout } = await run(sql, ['-batch', '-json', db, q], {
@@ -28,7 +28,7 @@ export async function prepare(sql, db, progress, saved) {
     })
     return JSON.parse(stdout.trim() || '[]')
   }
-  const query = q => /^create /i.test(q) ? cli(q) : readRows(db, q, cli)
+  const query = remote || (q => /^create /i.test(q) ? cli(q) : readRows(db, q, cli))
   const tables = (await query("select name from sqlite_master where type='table'")).map((r) => r.name)
   const tracks = saved ? [...saved] : []
   if (!saved)
@@ -86,7 +86,7 @@ export async function prepare(sql, db, progress, saved) {
     return r
   }
   const ops = analysis(query, tracks)
-  const extra = profiler((q,spec)=>readRows(db,q,cli,{lane:'reports',spec}), tracks)
+  const extra = profiler(remote ? (q=>remote(q)) : (q,spec)=>readRows(db,q,cli,{lane:'reports',spec}), tracks)
   const cache = new Map()
   const limit = 64
   const indexes = new Map()
@@ -94,6 +94,7 @@ export async function prepare(sql, db, progress, saved) {
   // Prefix counts make arbitrary density bins exact with at most one partial
   // bucket scan per boundary. Keep the derived data outside the source database.
   function warm() {
+    if(remote) return Promise.resolve()
     return building ??= (async () => {
       const count = 32768
       const step = Math.ceil((b - a + 1) / count)
@@ -140,7 +141,7 @@ export async function prepare(sql, db, progress, saved) {
     return data
   }
   async function visible(i, l, h, signal, prefetch) {
-    const query = (sql, spec) => readRows(db, sql, cli, {
+    const query = (sql, spec) => remote ? remote(sql,signal) : readRows(db, sql, cli, {
       signal, spec, lane: prefetch ? 'prefetch' : 'viewport',
     })
     const r = track(i)
@@ -266,7 +267,7 @@ export async function prepare(sql, db, progress, saved) {
     const select = 'select k.rowid id,k.start a,k.end b,k.deviceId gpu,k.streamId stream,' +
       'k.shortName k,k.demangledName symbol,s.value name,substr(d.value,1,320) signature from ' + t +
       ' k left join StringIds s on s.id=k.shortName left join StringIds d on d.id=k.demangledName '
-    const read = sql => readRows(db, sql, cli, { lane: 'viewport' })
+    const read = remote || (sql => readRows(db, sql, cli, { lane: 'viewport' }))
     const [before, after] = await Promise.all([
       read(select + 'where k.start<=' + time + ' order by k.start desc limit 6'),
       read(select + 'where k.start>' + time + ' order by k.start limit 6'),

@@ -1,9 +1,10 @@
 import fs from 'node:fs'
+import {aliases,parseSSH,remoteStat,download,remoteViewer} from './remote.mjs'
 import { reportKey } from './cache.mjs'
 import { closeReaders } from './sqlite.mjs'
 import { randomUUID } from 'node:crypto'
 import { startAutoPreview } from './auto.mjs'
-import { registerShortcut } from './shortcut.mjs'
+import { registerShortcut, activeReportPath, readActiveReport, resolveRemoteFile } from './shortcut.mjs'
 import { prepare } from './trace.mjs'
 import path from 'node:path'
 import os from 'node:os'
@@ -39,9 +40,10 @@ export function report(p) {
   if (!fs.statSync(file).isFile()) throw Error('文件不存在')
   return file
 }
-export async function summary(db) {
-  const { sql } = tools()
+export async function summary(db, remote) {
   async function query(q) {
+    if(remote)return remote(q)
+    const {sql}=tools()
     const { stdout } = await run(sql, ['-batch', '-readonly', '-json', db, q], {
       windowsHide: true,
       timeout: 120000,
@@ -72,19 +74,50 @@ export async function summary(db) {
   )
   return { ...s, top, bins }
 }
-let stopPreview
+let stopPreview,stopTransfers
 export async function deactivate() {
   stopPreview?.()
+  stopTransfers?.()
   await closeReaders()
 }
 export default function activate(orca) {
   const jobs = new Map()
   const root = path.join(os.homedir(), 'AppData', 'Local', 'OrcaNsys', 'v3')
   fs.mkdirSync(root, { recursive: true })
-  const preview = registerShortcut(orca, root, report)
+  const validate = file => file?.startsWith('ssh://') ? parseSSH(file).uri : report(file)
+  const preview = registerShortcut(orca, root, validate)
   stopPreview = startAutoPreview(orca, root, preview)
   const inflight = new Map()
   async function load(j) {
+    if(!j.remote) return loadLocal(j)
+    const progress=state=>{j.state=state}
+    const signal=j.controller.signal
+    progress('SSH 检查远端文件')
+    const t=await remoteStat(parseSSH(j.src),signal)
+    const automatic=j.mode!=='download' && j.mode!=='remote'
+    const onServer=j.mode==='remote'||(automatic && t.size>64*1024**2)
+    let reason=''
+    if(onServer) {
+      progress('SSH 连接远端解析器')
+      try {
+        const result=await remoteViewer(root,t,signal,progress,summary)
+        if(signal.aborted){result.viewer.disconnect();signal.throwIfAborted()}
+        return result
+      } catch(e) {
+        if(!automatic || signal.aborted || !/没有找到 nsys|导出失败|空间不足|需支持 Python/.test(e.message)) throw e
+        reason='远端导出不可用，已回退 · '
+        progress(reason+'本地解析')
+      }
+    }
+    const src=await download(root,t,signal,s=>progress(reason+s))
+    signal.throwIfAborted()
+    j.localCopy=src
+    const local={src,upload:false,get state(){return j.state},set state(v){progress(reason+v)}}
+    const result=await loadLocal(local)
+    signal.throwIfAborted()
+    return {...result,source:reason+'SSH 本地解析'}
+  }
+  async function loadLocal(j) {
     const src = report(j.src)
     j.state = '检查本地缓存'
     const key = await reportKey(root, src, !j.upload)
@@ -140,6 +173,15 @@ export default function activate(orca) {
     if (!/^[a-f0-9]{64}$/.test(String(key))) throw Error('请重新加载报告')
     if (!restored.has(key)) {
       const dir = path.join(root, key)
+      const sshMeta=path.join(dir,'ssh.json')
+      if(fs.existsSync(sshMeta)){
+        const {uri}=JSON.parse(fs.readFileSync(sshMeta,'utf8'))
+        const t=await remoteStat(parseSSH(uri))
+        if(t.key!==key)throw Error('SSH 报告已变化，请重新加载')
+        const restoredRemote=await remoteViewer(root,t,undefined,()=>{},summary)
+        retain(key,restoredRemote.viewer)
+        return restoredRemote.viewer
+      }
       const saved = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8'))
       retain(
         key,
@@ -148,10 +190,22 @@ export default function activate(orca) {
     }
     return restored.get(key)
   }
+  function disconnect(value) {
+    if(value) Promise.resolve(value).then(v=>v?.disconnect?.()).catch(()=>{})
+  }
+  stopTransfers=()=>{
+    for(const j of jobs.values())j.controller?.abort()
+    for(const v of restored.values())disconnect(v)
+  }
   function retain(key, viewer) {
+    if(restored.get(key)!==viewer)disconnect(restored.get(key))
     restored.delete(key)
     restored.set(key, viewer)
-    if (restored.size > 3) restored.delete(restored.keys().next().value)
+    if(restored.size>3){
+      const oldest=restored.keys().next().value
+      disconnect(restored.get(oldest))
+      restored.delete(oldest)
+    }
   }
   const handle = (key, fn) =>
     orca.panels.handle(key, async (input, context) => {
@@ -190,14 +244,35 @@ export default function activate(orca) {
     })
     return { file: stdout.trim() }
   })
-  handle('begin', ({ file }) => {
-    const src = file ? report(file) : null
+  // Only bind the foreground path to this document if their contents agree.
+  handle('documentSource', async ({digest, size}) => {
+    if (!/^[a-f0-9]{64}$/.test(digest) || !(size > 0 && size <= 64 * 1024 ** 2)) return {}
+    const header = activeReportPath(await readActiveReport())
+    const file = validate(header.startsWith('/') ? await resolveRemoteFile(header) : header)
+    let local = file
+    if (file.startsWith('ssh://')) {
+      const signal = AbortSignal.timeout(30000)
+      const target = await remoteStat(parseSSH(file), signal)
+      if (target.size !== size) return {}
+      local = await download(root, target, signal, () => {})
+    }
+    if (fs.statSync(local).size !== size || await reportKey(root, local) !== digest) return {}
+    return {file}
+  })
+  handle('sshAliases',()=>({hosts:aliases()}))
+  handle('cancelSSH',({id})=>{
+    const j=jobs.get(id)
+    if(j?.remote && j.state!=='done') j.controller.abort()
+    return {ok:true}
+  })
+  handle('begin', ({ file, mode }) => {
+    const src = file ? validate(file) : null
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orca-nsys-'))
     const id = path.basename(dir)
     jobs.set(id, {
       dir,
       src: src || path.join(dir, 'report.nsys-rep'),
-      upload: !src,
+      upload: !src, remote:src?.startsWith('ssh://'),mode,controller:new AbortController(),
       state: 'ready',
     })
     setTimeout(() => {
@@ -216,7 +291,8 @@ export default function activate(orca) {
   })
   handle('native', async ({ id }) => {
     const j = jobs.get(id)
-    const child = spawn(tools().ui, [report(j.src)], { detached: true, stdio: 'ignore' })
+    if(j.remote && !j.localCopy)throw Error('请先选择 SSH 本地解析再用 NVIDIA 打开')
+    const child = spawn(tools().ui, [report(j.localCopy||j.src)], { detached: true, stdio: 'ignore' })
     await new Promise((ok, fail) => {
       child.once('spawn', ok)
       child.once('error', fail)
@@ -249,7 +325,7 @@ export default function activate(orca) {
       throw e
     }
     const span = h - l
-    if (span > (b - a) / 25) {
+    if (viewer.remote || span > (b - a) / 25) {
       if (requests.get(id) === controller) requests.delete(id)
       return { data }
     }
@@ -276,16 +352,16 @@ export default function activate(orca) {
     const j = jobs.get(id)
     if (j.state !== 'ready') return { state: j.state }
     j.done = load(j)
-      .then(({ viewer, totals, key, cached }) => {
+      .then(({ viewer, totals, key, cached, source }) => {
         retain(key, viewer)
         viewer.warm().catch(() => orca.log('密度索引不可用，使用概览'))
-        return timeline ? { ...viewer.info, totals, key, cached } : totals
+        return timeline ? { ...viewer.info, totals, key, cached, source:source||null } : totals
       })
       .then((result) => {
         j.result = result
       })
       .catch((e) => {
-        j.error = String(e.message).slice(-450)
+        j.error = j.controller.signal.aborted ? '已取消 SSH 任务' : String(e.message).slice(-450)
       })
       .finally(() => {
         j.state = 'done'

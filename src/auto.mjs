@@ -62,6 +62,7 @@ export function startAutoPreview(orca, root, preview) {
       createInterface({ input: child.stdout }).on('line', line => {
         if (generation !== id || !enabled) return
         if (line === 'ready') return status('NSYS · 自动', '检测到大报告时打开时间线，点击暂停')
+        if (/^\/(?!\/).+\.nsys-rep$/i.test(line)) { void preview(line);return }
         if (/^[a-z]:[\\/].+\.nsys-rep$/i.test(line)) {
           try {
             if (fs.statSync(line).size > 64 * 1024 * 1024) void preview(line)
