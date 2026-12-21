@@ -4,9 +4,9 @@ const $ = (id) => document.getElementById(id),
   canvas = $('trace'),
   map = $('map'),
   tip = $('hover')
-const lightColors = ['#3375d4', '#09887c', '#bd710f', '#7956c6', '#c3487f']
+const lightColors = ['#3375d4', '#09887c', '#bd710f', '#7956c6', '#c3487f','#d05332']
 api.on('theme', () => requestAnimationFrame(render))
-const colors = ['#86c9ff', '#5adcc2', '#ffbd74', '#b0a0ff', '#db95c5']
+const colors = ['#86c9ff', '#5adcc2', '#ffbd74', '#b0a0ff', '#db95c5','#ff986e']
 let src = '',
   bytes,
   job,
@@ -232,6 +232,8 @@ function showTip(h, x, y, nearest = false, nearby) {
 }
 
 function clearSelection() {
+  $('chainView').hidden = true
+  $('projectOne').hidden = true
   $('symbol').hidden = true
   marker = null
   selected = null
@@ -515,6 +517,7 @@ api.document.onDidChange((d) => {
   }
 })
 function init(r) {
+  resetInsight()
   clearSelection()
   toggleBox(false)
   backStack = []
@@ -594,11 +597,13 @@ function setView(l, h) {
   cancelAnimationFrame(paint)
   paint = requestAnimationFrame(render)
   clearTimeout(tabTimer)
-  if (['stats', 'nvstats', 'gaps'].includes(tab)) {
+  if (['stats', 'nvstats', 'gaps','insight'].includes(tab) || (tab==='compare' && $('extent').value==='range')) {
+    if(tab==='insight')resetInsight()
+    $('charts').replaceChildren()
     queryId++
     $('result').replaceChildren()
     $('note').textContent = '正在更新统计…'
-    tabTimer = setTimeout(() => switchTo(tab), 350)
+    tabTimer = setTimeout(() => switchTo(tab,true), 350)
   }
   clearTimeout(timer)
   const idJob = model.key
@@ -810,6 +815,37 @@ function render() {
       hits.push({ ...e, i, x, y, width, label, signature, readable })
     }
   })
+  if (selected && links.length) {
+    const point=v=>{
+      const hit=hits.find(x=>x.i===v.i&&x.id===v.id)
+      if(hit || v.a>H || v.b<L) return hit
+      const index=lanes.findIndex(lane=>lane.i===v.i && !lane.t.slice?.rows)
+      if(index<0)return null
+      return {x:pad+usable*clamp(((v.a+v.b)/2-L)/(H-L),0,1),width:0,y:32+index*rowH}
+    }
+    const current=point(selected)
+    const onApi=tracks[selected.i]?.label==='CUDA API'
+    for(const link of links) {
+      const target=point(link)
+      if(!current||!target||tracks[link.i].label==='NVTX')continue
+      const [source,dest]=onApi?[current,target]:[target,current]
+      const x=source.x+source.width/2, y=source.y+rowH/2
+      const X=dest.x+dest.width/2, Y=dest.y+rowH/2
+      const dir=Y<y?-1:1
+      g.save()
+      g.strokeStyle=light?'#02645e':'#6af6da'
+      g.lineWidth=1.7
+      g.setLineDash(link.record?[3,3]:[])
+      g.beginPath()
+      g.moveTo(x,y)
+      g.bezierCurveTo(x,(y+Y)/2,X,(y+Y)/2,X,Y)
+      g.stroke()
+      g.beginPath()
+      g.moveTo(X-4,Y-dir*6);g.lineTo(X,Y);g.lineTo(X+4,Y-dir*6)
+      g.stroke()
+      g.restore()
+    }
+  }
   if (marker) {
     const x = pad + usable * clamp((marker.a - L) / (H - L), 0, 1),
       right = pad + usable * clamp((marker.b - L) / (H - L), 0, 1)
@@ -837,6 +873,8 @@ async function select(e) {
   links = []
   switchTo('detail')
   $('info').classList.remove('empty')
+  $('chainView').hidden=true
+  $('projectOne').hidden=tracks[e.i].label!=='NVTX'
   highlightKernel()
   $('symbol').hidden = true
   $('name').textContent = '读取详情…'
@@ -886,6 +924,35 @@ async function select(e) {
         graphNodeId:'Graph node ID'})[key] || key
       el.append(label, document.createTextNode(String(value)))
       grid.append(el)
+    }
+    const apiLink=links.find(v=>tracks[v.i].label==='CUDA API'&&!v.record)
+    const endpoints=[e,...links.filter(v=>tracks[v.i].label!=='NVTX')]
+    if(endpoints.length>1){
+      $('chainView').hidden=false
+      $('chainView').onclick=()=>{
+        remember()
+        const start=Math.min(...endpoints.map(v=>v.a)),end=Math.max(...endpoints.map(v=>v.b))
+        const extra=Math.max(1000,(end-start)*.08)
+        for(const v of endpoints) muted.delete(v.i)
+        hiddenLanes.clear()
+        buildTrackMenu()
+        $('tracks').classList.toggle('on',muted.size>0)
+        $('plot').scrollTop=0
+        setView(start-extra,end+extra)
+      }
+    }
+    if(tracks[e.i].label==='Kernel' && apiLink){
+      field('CPU API',fmt(apiLink.b-apiLink.a))
+      field('排队时间',fmt(Math.max(0,e.a-apiLink.b)))
+      field('端到端',fmt(Math.max(e.b,apiLink.b)-apiLink.a))
+    }
+    if(tracks[e.i].label==='Sync') {
+      field('同步类型',syncNames[r.syncType])
+      field('Event ID',r.eventId)
+    }
+    if(tracks[e.i].label==='Memcpy') {
+      field('方向',directionName(r.copyKind))
+      field('有效带宽',bandwidth(r.bytes,e.b-e.a))
     }
     field('持续时间', fmt(e.b - e.a))
     field('相对开始', fmt(e.a - A))
@@ -1275,6 +1342,248 @@ window.addEventListener('keydown', (e) => {
 })
 window.addEventListener('resize', render)
 
+// The analysis dock follows the viewport. Expensive queries run off the paint path.
+let page = 0, projectionId = null, eventOnly = false
+const syncNames = ['未知','Event sync','Stream wait','Stream sync','Context sync']
+const directionName = k => ({1:'H2D',2:'D2H',8:'D2D',10:'P2P'})[k] || 'Kind '+k
+const percent = (n,d) => d ? (100*n/d).toFixed(2)+'%' : '—'
+const countText = n => n.toLocaleString()
+const byteText = n => n>=1e9?(n/1e9).toFixed(3)+' GB':n>=1e6?(n/1e6).toFixed(2)+' MB':n>=1e3?(n/1e3).toFixed(2)+' KB':n+' B'
+const bandwidth = (bytes,ns) => ns>0?(bytes/ns).toFixed(3)+' GB/s':'—'
+function jumpTo(label,v) {
+  const i=tracks.findIndex(t=>t.label===label)
+  if(i<0) return
+  remember()
+  const item={...v,i,label:v.name||label}
+  focus(item)
+  stack=[item]
+  index=0
+  select(item)
+}
+function focusRange(v) {
+  remember()
+  setView(v.a,v.b)
+}
+function titleRow(text) {
+  const el=document.createElement('div')
+  el.className='reportTitle'
+  el.textContent=text
+  $('result').append(el)
+}
+function reportTable(headers,rows,format,action) {
+  const table=document.createElement('table'),head=table.createTHead().insertRow()
+  for(const text of headers) {
+    const th=document.createElement('th')
+    th.textContent=text
+    head.append(th)
+  }
+  const body=table.createTBody()
+  for(const row of rows) {
+    const tr=body.insertRow()
+    if(row.delta) tr.className=row.delta>0?'slower':'faster'
+    if(action) {
+      tr.style.cursor='pointer'
+      tr.dataset.jump='1'
+      tr.onclick=()=>action(row)
+    }
+    for(const val of format(row)){
+      const cell=tr.insertCell()
+      cell.textContent=val??'—'
+      cell.title=cell.textContent
+    }
+  }
+  $('result').append(table)
+}
+function signalChart(label,values,summary,color,scale=0,items=[],sync=false) {
+  const row=document.createElement('div')
+  row.className='signal'
+  const name=document.createElement('span'),c=document.createElement('canvas'),tail=document.createElement('span')
+  name.textContent=name.title=label
+  tail.textContent=tail.title=summary
+  row.append(name,c,tail)
+  $('charts').append(row)
+  const peak=scale||Math.max(1,...values.filter(Number.isFinite))
+  const paintChart=()=>{
+    const w=c.clientWidth, ctx=context(c,34)
+    ctx.fillStyle=color
+    if(!items.length) {
+      values.forEach((v,i)=>{
+        if(v==null)return
+        const height=Math.max(1,Math.min(32,32*v/peak))
+        ctx.fillRect(i*w/values.length,33-height,Math.max(1,w/values.length),height)
+      })
+    } else {
+      for(const item of items){
+        ctx.fillStyle=item.color||color
+        ctx.fillRect(item.x*w,2+item.row*10,Math.max(1,(item.end-item.x)*w-.5),9)
+      }
+    }
+  }
+  paintChart()
+  c.onpointermove=e=>{
+    const f=e.offsetX/Math.max(1,c.clientWidth)
+    const hit=items.find(v=>v.row===Math.floor((e.offsetY-2)/10)&&v.x<=f&&v.end>=f)
+    c.title=hit?.title || (items.length?'':label+' · '+(values[Math.floor(f*values.length)]?.toFixed(3)??'无采样'))
+  }
+  if(sync) {
+    c.onwheel=e=>{
+      e.preventDefault()
+      $('extent').value='range'
+      zoom(Math.exp(clamp(e.deltaY*.005,-1,1)),L+(H-L)*e.offsetX/c.clientWidth)
+    }
+    let start
+    c.onpointerdown=e=>{start=e.offsetX;c.setPointerCapture(e.pointerId)}
+    c.onpointerup=e=>{
+      if(start==null||Math.abs(start-e.offsetX)<3)return
+      const t=x=>L+(H-L)*clamp(x/c.clientWidth,0,1)
+      $('extent').value='range'
+      remember()
+      setView(t(Math.min(start,e.offsetX)),t(Math.max(start,e.offsetX)))
+      start=null
+    }
+  }
+}
+function renderInsight(view,r,l,h) {
+  const rows=r.rows||[],note=$('note')
+  if(r.missing){ note.textContent=r.missing; return }
+  if(!rows.length&&!r.events?.length&&view!=='projection') {
+    note.textContent='当前区间没有匹配的记录'
+    return
+  }
+  if(view==='launch'){
+    note.textContent='按累计排队时长排序 · 点击定位排队最久的调用。排队从 API 返回开始，重叠记为 0。端到端取两端最晚完成时刻。'
+    reportTable(['Kernel','关联次数','平均 API','平均排队','平均执行','平均端到端','最长排队'],rows,
+      v=>[v.name,countText(v.n),fmt(v.api),fmt(v.queue),fmt(v.exec),fmt(v.elapsed),fmt(v.peak)],v=>jumpTo('Kernel',v))
+  } else if(view==='memory'){
+    note.textContent='按传输开始计入完整调用 · 有效带宽按总字节 / 累计耗时计算。点击定位具体传输。'
+    reportTable(['方向','GPU','次数','传输量','累计耗时','有效带宽','小于 4 KiB','最慢'],rows,
+      v=>[directionName(v.kind),v.gpu,countText(v.n),byteText(v.bytes),fmt(v.total),bandwidth(v.bytes,v.total),countText(v.small),fmt(v.peak)],v=>jumpTo('Memcpy',v))
+    titleRow('耗时最长的传输 · 最多 40 次')
+    reportTable(['方向','GPU','相对开始','传输量','耗时','有效带宽'],r.events,
+      v=>[directionName(v.kind),v.gpu,fmt(v.a-A),byteText(v.bytes),fmt(v.b-v.a),bandwidth(v.bytes,v.b-v.a)],v=>jumpTo('Memcpy',v))
+  } else if(view==='sync'){
+    note.textContent='CPU 侧 API 耗时包括调用开销。Stream wait 表示流依赖，不计作 CPU 阻塞。点击同步事件查看关联 API 和 Event 来源。'
+    if(rows.length)reportTable(['同步 API','次数','CPU 累计','平均','最长'],rows,
+      v=>[v.name,countText(v.n),fmt(v.total),fmt(v.total/v.n),fmt(v.peak)],v=>jumpTo('CUDA API',v))
+    titleRow('同步记录 · 前 80 次按时长排序，前 20 次回看 10 ms 内的 GPU 记录空隙')
+    reportTable(['类型','GPU / Stream','Event ID','相对开始','耗时','之前的空隙'],r.events,
+      v=>[syncNames[v.kind]||v.kind,v.gpu+' / '+v.stream,v.event,fmt(v.a-A),fmt(v.b-v.a),v.gap==null?'—':fmt(v.gap)],v=>jumpTo('Sync',v))
+  } else if(view==='activity'){
+    note.textContent='记录覆盖率合并 Kernel、Memcpy 和 Memset。重叠率以拷贝覆盖时间为分母。曲线按时间分桶，不能代表 SM 利用率。'
+    for(const v of rows){
+      signalChart('GPU '+v.gpu+' · 覆盖率 %',v.bins.map(p=>p[0]*100),percent(v.busy,h-l),'#0cb59e',100)
+      signalChart('并发 Kernel',v.bins.map(p=>p[1]),'峰值 '+v.peak,'#6786df',Math.max(1,v.peak))
+    }
+    reportTable(['GPU','活动时间','空隙占比','最长空隙','算拷重叠','重叠率','平均并发','峰值','< 5 µs'],rows,
+      v=>[v.gpu,fmt(v.busy),percent(h-l-v.busy,h-l),fmt(v.gap),fmt(v.overlap),percent(v.overlap,v.copy),(v.work/(h-l)).toFixed(3),v.peak,countText(v.tiny)])
+  } else if(view==='projection'){
+    $('pagePrev').disabled=!page
+    $('pageNext').disabled=r.scanned<2000
+    note.textContent='第 '+(page+1)+' 页 · 本页 '+r.scanned+' 个含 Runtime API 的同线程范围。按首末 GPU 活动投影，嵌套分别计入。点击定位最长投影。'
+    if(!rows.length){note.textContent+=' 本页没有关联 GPU 活动。';return}
+    const lo=Math.min(...r.events.map(v=>Math.min(v.cpuA,v.a))),hi=Math.max(...r.events.map(v=>Math.max(v.cpuB,v.b)))
+    for(const [label,a,b] of [['CPU · NVTX','cpuA','cpuB'],['GPU · 投影','a','b']]){
+      const segments=r.events.map((v,i)=>({x:(v[a]-lo)/(hi-lo),end:(v[b]-lo)/(hi-lo),row:i%3,
+        color:colorFor(v.name),title:v.name+' · '+fmt(v[b]-v[a])}))
+      signalChart(label,[],fmt(hi-lo),'#19ab96',1,segments)
+    }
+    reportTable(['模块 · 本页前 100','范围数','GPU 操作','CPU 累计','投影跨度累计','GPU 累计','最长跨度'],rows,
+      v=>[v.name,v.n,v.calls,fmt(v.cpu),fmt(v.span),fmt(v.total),fmt(v.peak)],v=>{remember();setView(v.a,v.b);switchTo('detail')})
+    titleRow('单次投影 · 前 250 个范围')
+    reportTable(['NVTX','CPU 开始','GPU 开始','GPU 结束','跨度','累计执行'],r.events,
+      v=>[v.name,fmt(v.cpuA-A),fmt(v.a-A),fmt(v.b-A),fmt(v.b-v.a),fmt(v.total)],v=>{remember();setView(v.a,v.b);switchTo('detail')})
+  } else if(view==='hardware'){
+    note.textContent='按硬件采样时间分桶 · 单位沿用原始指标。右侧为采样均值，缺样时段留空。'
+    const series=new Map()
+    for(const v of rows){
+      const label=v.device+' · '+v.name
+      const x=series.get(label)||{bins:Array(128).fill(null),sum:0,n:0}
+      x.bins[v.bin]=v.value; x.sum+=v.value*v.n; x.n+=v.n
+      series.set(label,x)
+    }
+    for(const [label,v] of series)signalChart(label,v.bins,(v.sum/v.n).toFixed(3),'#119f95')
+  } else if(view==='cpu'){
+    note.textContent='按线程匹配调入与调出，裁剪到当前窗口。点击定位最长调度片段。上方按核显示记录的运行时间占比。'
+    const cores=new Map()
+    for(const s of r.samples||[]){
+      const bins=cores.get(s.core)||Array(64).fill(0)
+      bins[s.bin]=100*s.running/s.width
+      cores.set(s.core,bins)
+    }
+    for(const [core,bins] of cores)signalChart('CPU '+core,bins,'调度占比 %','#0eaa9f',100)
+    reportTable(['线程','进程','CPU','运行片段','运行时长','窗口占比','最大片段'],rows,
+      v=>[v.thread,v.pid,v.core,v.n,fmt(v.total),percent(v.total,h-l),fmt(v.peak)],focusRange)
+  } else if(view==='graph'){
+    note.textContent='按进程、设备、Graph 与节点分组 · 点击定位最慢的节点调用'
+    reportTable(['Kernel','GPU','Graph ID','节点 ID','次数','累计','平均','最长'],rows,
+      v=>[v.name,v.gpu,v.graph,v.node,v.n,fmt(v.total),fmt(v.total/v.n),fmt(v.peak)],v=>jumpTo('Kernel',v))
+  }
+}
+
+function renderDiff(r,args) {
+  const {l,h,bl,bh,events,series}=r
+  const unit=$('unit').value
+  const linked=!args.full
+  $('note').textContent=(linked?'按 A 的窗口对齐，B 偏移 '+fmt(r.y-r.x):'各自全程，横轴按比例显示')+
+    ' · B − A · '+r.count+' 组，显示前 200 · 分位数按单次调用 · 数量按当前窗口手填'+
+    (r.clipped?' · 注意 B 部分超出报告范围':'')
+  const peak=Math.max(1,...series.flat().map(v=>v.n))
+  const detailed=events.some(x=>x.length)&&events.every((list,i)=>list.length||!series[i].length)
+  for(const [i,left,right] of [[0,l,h],[1,bl,bh]]) {
+    const bins=Array(256).fill(0)
+    for(const v of series[i])bins[v.bin]=v.n
+    const items=detailed?events[i].map(e=>({x:(e.a-left)/(right-left),end:Math.min(1,(e.b-left)/(right-left)),
+      row:Math.abs(e.stream||0)%3,color:colorFor(e.name||'Kernel'),title:e.name+' · GPU '+e.gpu+' / S'+e.stream+' · '+fmt(e.b-e.a)})):[]
+    signalChart((i?'B':'A')+(detailed?' · Kernel':' · 启动次数'),bins,fmt(right-left),i?'#8a77d9':'#0ba996',peak,items,linked)
+  }
+  const pair=(v,fn)=>[v.a?fn(v.a,args.da):'—',v.b?fn(v.b,args.db):'—'].join('\n')
+  reportTable(['Kernel / 分组 · A 在上','次数'+(unit?'/'+unit:''),'累计'+(unit?'/'+unit:''),'差值','变化','单次均值','P50','P90','P99'],r.rows,
+    v=>[v.name+(v.dim?'\n'+v.dim:''),pair(v,(x,d)=>unit?(x.n/d).toFixed(3):countText(x.n)),
+      pair(v,(x,d)=>fmt(x.total/d)),(v.delta>0?'+':'')+fmt(v.delta),
+      !v.a?'新增':!v.b?'消失':percent(v.delta,v.a.total/args.da),pair(v,x=>fmt(x.total/x.n)),
+      ...['p50','p90','p99'].map(k=>pair(v,x=>fmt(x[k])))])
+}
+function resetInsight() { page=0;projectionId=null;eventOnly=false }
+function runInsight() {resetInsight();switchTo('insight')}
+$('view').onchange=runInsight
+$('refreshView').onclick=runInsight
+$('projectionName').onkeydown=e=>{if(e.key==='Enter')runInsight()}
+$('pagePrev').onclick=()=>{page=Math.max(0,page-1);switchTo('insight')}
+$('pageNext').onclick=()=>{page++;switchTo('insight')}
+$('projectOne').onclick=()=>{
+  resetInsight()
+  $('view').value='projection'
+  projectionId=selected.id
+  switchTo('insight')
+}
+$('eventView').onclick=()=>{eventOnly=!eventOnly;switchTo('insight')}
+$('unit').onchange=()=>{
+  $('divA').hidden=$('divB').hidden=!$('unit').value
+  if(!$('unit').value)switchTo('compare')
+}
+$('anchor').oninput=()=>{ $('extent').value='range' }
+$('applyDiff').onclick=$('extent').onchange=$('change').onchange=()=>switchTo('compare')
+async function analyzePanel(key,ticket) {
+  const view=$('view').value, note=$('note')
+  if(key==='insight') {
+    $('projectionTools').hidden=view!=='projection'||projectionId!=null
+    $('eventView').hidden=view!=='hardware'||!selected
+    $('eventView').textContent=eventOnly?'查看可见区间':'仅选中调用'
+    const l=eventOnly&&selected?selected.a:L,h=eventOnly&&selected?selected.b:H
+    $('analysisRange').textContent=projectionId!=null?'所选 NVTX':fmt(h-l)
+    const r=await rpc('inspect',{view,idJob:model.key,l,h,filter:$('projectionName').value,id:projectionId,offset:page*2000})
+    if(ticket===queryId)renderInsight(view,r,l,h)
+  } else {
+    const full=$('extent').value==='full'
+    const args={idJob:model.key,other:otherKey,l:L,h:H,mode:$('group').value,full,
+      filter:full?'':$('anchor').value.trim(),index:+$('iterA').value,indexB:+$('iterB').value,
+      da:$('unit').value?+$('normA').value:1,db:$('unit').value?+$('normB').value:1,state:$('change').value}
+    if(args.index<1||args.indexB<1)throw Error('迭代序号从 1 开始')
+    const r=await rpc('duo',args)
+    if(ticket===queryId) renderDiff(r,args)
+  }
+}
+
 function showTable(headers, lines) {
   const table = document.createElement('table'),
     tr = table.createTHead().insertRow()
@@ -1300,11 +1609,16 @@ function showTable(headers, lines) {
   $('result').replaceChildren(table)
   $('result').scrollTop = 0
 }
-async function switchTo(key) {
+async function switchTo(key,refresh=false) {
   clearTimeout(tabTimer)
   const ticket = ++queryId
   tab = key
-  openDock(true)
+  if(key!=='insight')resetInsight()
+  $('dock').classList.toggle('analysis',['insight','compare'].includes(key))
+  $('analysisBar').hidden=key!=='insight'
+  $('comparison').hidden=key!=='compare'
+  $('charts').replaceChildren()
+  if(!refresh)openDock(true)
   $('panels').scrollTop = 0
   for (const b of document.querySelectorAll('[data-tab]'))
     b.classList.toggle('on', b.dataset.tab === key)
@@ -1327,6 +1641,7 @@ async function switchTo(key) {
     mode = $('group').value
   note.textContent = '正在统计…'
   try {
+    if(key==='compare'||key==='insight') return await analyzePanel(key,ticket)
     const r = await rpc(key, { idJob: model.key, l, h, mode, other: otherKey })
     if (ticket !== queryId) return
     const rows = r.rows
@@ -1342,23 +1657,7 @@ async function switchTo(key) {
         key === 'gaps' ? '未检测到空隙，或区间内没有可用 GPU 事件。' : '当前区间内没有记录'
       return
     }
-    if (key === 'compare') {
-      note.textContent =
-        '全程 A → B · 共 ' + r.count + ' 组，按累计时长变化绝对值列前 100 组。未按请求数归一化。'
-      showTable(
-        ['Kernel / 分组', '次数 A → B', '累计 A → B', '变化 B−A', '变化率', '均值 A → B'],
-        rows.map((v) => [
-          [
-            v.name + '\n' + v.dim,
-            v.nA + '\n' + v.nB,
-            fmt(v.A) + '\n' + fmt(v.B),
-            (v.B > v.A ? '+' : '') + fmt(v.B - v.A),
-            v.A ? ((v.B / v.A - 1) * 100).toFixed(2) + '%' : '新增',
-            (v.nA ? fmt(v.A / v.nA) : '—') + '\n' + (v.nB ? fmt(v.B / v.nB) : '—'),
-          ],
-        ]),
-      )
-    } else if (key === 'gaps') {
+    if (key === 'gaps') {
       note.textContent =
         '区间 ' +
         fmt(h - l) +

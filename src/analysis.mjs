@@ -108,7 +108,7 @@ export function analysis(query, tracks) {
   async function links(row, label) {
     const links = []
     let api
-    if (label === 'Kernel' && R && Number.isSafeInteger(row.correlationId)) {
+    if (['Kernel','Sync','Memcpy','Memset'].includes(label) && R && Number.isSafeInteger(row.correlationId)) {
       ;[api] = await query(
         `select rowid id,start a,end b,globalTid,nameId from ${R.t} where correlationId=${num(row.correlationId)} and (globalTid & -16777216)=${num(row.globalPid)} order by abs(start-${num(row.start)}) limit 1`,
       )

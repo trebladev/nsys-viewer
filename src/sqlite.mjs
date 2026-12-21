@@ -30,6 +30,59 @@ function sqliteThread() {
     }
     return prefix
   }
+  // Stream the sorted start times. Only concurrent operations and per-device
+  // output bins stay resident. The SQL window query remains the CLI fallback.
+  function sweep(db, spec, stopped) {
+    const {l,h,n,sql}=spec
+    const devices=new Map()
+    function make(gpu) {
+      const edges=Array.from({length:n+1},(_,i)=>l+Math.floor(i*(h-l)/n))
+      edges[n]=h
+      const bins=edges.slice(1).map((end,bin)=>({gpu,bin,width:end-edges[bin],busy:0,
+        work:0,overlap:0,copy:0,tiny:0,peak:0,gap:0}))
+      return {edges,bins,pos:l,at:0,k:0,m:0,idle:0,active:[]}
+    }
+    function advance(s,to) {
+      while(s.pos<to) {
+        const next=Math.min(to,s.active.at(-1)?.b??h,s.edges[s.at+1])
+        const d=next-s.pos, v=s.bins[s.at]
+        if(s.active.length) {
+          v.busy+=d
+          v.peak=Math.max(v.peak,s.k)
+          v.work+=d*s.k
+          if(s.m) v.copy+=d
+          if(s.m && s.k) v.overlap+=d
+          s.idle=0
+        } else {
+          s.idle+=d
+          v.gap=Math.max(v.gap,s.idle)
+        }
+        s.pos=next
+        if(next===s.edges[s.at+1]) s.at++
+        while(s.active.length && s.active.at(-1).b<=next) {
+          const end=s.active.pop()
+          s.k-=end.k
+          s.m-=end.m
+        }
+      }
+    }
+    let count=0
+    for(const row of db.prepare(sql).iterate()) {
+      if(!(count++%4096)&&stopped())return []
+      let s=devices.get(row.gpu)
+      if(!s){ s=make(row.gpu);devices.set(row.gpu,s) }
+      advance(s,row.a)
+      s.bins[s.at].tiny+=row.tiny
+      s.k+=row.k
+      s.m+=row.m
+      let i=s.active.length
+      while(i&&s.active[i-1].b<row.b)i--
+      s.active.splice(i,0,row)
+    }
+    const out=[]
+    for(const s of devices.values()){advance(s,h);out.push(...s.bins)}
+    return out
+  }
   function density(db, spec, stopped) {
     const { table, l, h, low, overlap, count } = spec
     if (!/^[A-Z_0-9]+$/.test(table)) throw Error('无效轨道')
@@ -70,7 +123,7 @@ function sqliteThread() {
       if (spec) {
         // Avoid a new Windows file lock and change-counter check per bin.
         db.exec('BEGIN')
-        try { rows = density(db, spec, stopped) }
+        try { rows = spec.sweep ? sweep(db, spec, stopped) : density(db, spec, stopped) }
         finally { db.exec('ROLLBACK') }
       }
       else {

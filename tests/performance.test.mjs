@@ -143,3 +143,25 @@ test('kernel highlight groups exact symbols across streams, respecting bounds an
   assert.deepEqual(await bins({short:1,l:30,h:36}), [[256,1]])
   await assert.rejects(bins({symbol:'bad'}))
 })
+
+test('streamed GPU sweep agrees with SQL across streams, multiple devices and bin boundaries', async t => {
+  const { profiler } = await import('../src/profiler.mjs')
+  const db = path.join(temp(t), 'sweep.sqlite')
+  const conn = new DatabaseSync(db)
+  conn.exec(`
+    create table jobs(start,end,deviceId);
+    create table copies(start,end,deviceId);
+    insert into jobs values (0,21,0),(20,50,0),(31,100,0),(99,300,1),(31,32,0),(32,33,0);
+    insert into copies values (0,32,0),(8,17,1),(50,60,0),(65,66,0),(128,250,1);
+  `)
+  const tracks = [{label:'Kernel',t:'jobs',dur:201},{label:'Memcpy',t:'copies',dur:122}]
+  const sql = profiler(async q=>conn.prepare(q).all(),tracks)
+  const worker = profiler((q,spec)=>readRows(db,q,()=>{throw Error('no worker')},{spec}),tracks)
+  try {
+    for (const [l,h] of [[0,355],[12,77],[31,32],[52,268]]) {
+      const args = {view:'activity',l,h}
+      const sort = result => result.rows.sort((a,b)=>a.gpu-b.gpu)
+      assert.deepEqual(sort(await worker.inspect(args)),sort(await sql.inspect(args)))
+    }
+  } finally { conn.close() }
+})

@@ -266,10 +266,10 @@ export default function activate(orca) {
     signal.addEventListener('abort', () => clearTimeout(timer), {once:true})
     return { data }
   })
-  for (const key of ['range', 'kernelDensity', 'kernelNames', 'kernelAt', 'detail', 'find', 'stats', 'gaps', 'nvstats', 'compare'])
+  for (const key of ['range', 'inspect', 'duo', 'kernelDensity', 'kernelNames', 'kernelAt', 'detail', 'find', 'stats', 'gaps', 'nvstats', 'compare'])
     handle(key, async (input) => {
       const viewer = await viewerFor(input.idJob)
-      if (key === 'compare') return viewer.compare(await viewerFor(input.other), input)
+      if (key === 'compare' || key === 'duo') return viewer[key](await viewerFor(input.other), input)
       return viewer[key](input)
     })
   handle('analyze', ({ id, timeline }) => {

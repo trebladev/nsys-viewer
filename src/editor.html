@@ -74,7 +74,7 @@
     #unfocus { display:block; background:var(--wash); color:var(--accent); max-width:30%; flex:none; text-overflow:ellipsis; overflow:hidden; font-weight:600 }
     #dock { height:clamp(165px,29vh,400px); min-height:38px; position:relative; display:flex; flex-direction:column }
     @media(min-height:760px) {
-      main.full #dock { height:clamp(290px,calc(100vh - 510px),50vh) }
+      main.full #dock { height:clamp(290px,calc(100vh - 545px),50vh) }
     }
     #dock.closed { height:auto!important }
     #dock.closed #panels { display:none }
@@ -145,6 +145,29 @@
     .neighbor.current { background:var(--wash); color:var(--accent); font-weight:700; }
     #hover b { font: 600 14px/1.6 Consolas, monospace; display:block; }
     #hover small { margin-top: 3px; font-size: 12px; }
+    #tools { overflow-x:auto; scrollbar-width:thin }
+    #tools button { flex:none }
+    #analysisBar,#comparison { display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding:5px 10px; border-bottom:1px solid var(--line) }
+    #comparison input[type=number] { width:76px }
+    #comparison input[type=text],#projectionName { width:160px }
+    #analysisBar label,#comparison label { display:flex; gap:4px; align-items:center; font-size:12px; color:var(--hint) }
+    #comparison input,#comparison select,#analysisBar input,#analysisBar select { height:26px; font-size:12px }
+    #analysisBar button,#comparison button,#chainView,#projectOne { color:var(--accent); background:var(--wash); height:26px }
+    #charts { display:grid; gap:4px; margin:5px 12px }
+    #charts:empty { display:none }
+    .signal { display:grid; grid-template-columns:minmax(115px,16%) minmax(110px,1fr) minmax(95px,15%); align-items:center; gap:8px; font-size:12px; color:var(--hint) }
+    .signal span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+    .signal canvas { background:var(--surface); border-radius:4px; min-width:0; height:34px }
+    .signal span:last-child { font:12px Consolas,monospace; text-align:right }
+    .reportTitle { padding:8px 14px; color:var(--accent); font-size:12px }
+    #result td { white-space:pre; max-width:320px; overflow:hidden; text-overflow:ellipsis }
+    #result tr.slower td:nth-child(4) { color:#e65455; font-weight:bold }
+    #result tr.faster td:nth-child(4) { color:var(--accent); font-weight:bold }
+    #result tr[data-jump]:hover { background:var(--wash) }
+    #analysisBar small { margin-left:auto }
+    #dock.analysis:not(.closed) { height: min(45vh,500px) }
+    #tools { gap:1px }
+    #tools button { padding:0 8px }
   </style>
   <header>
     <strong><svg class="mark" viewBox="0 0 192 192" aria-hidden="true">
@@ -201,7 +224,7 @@
     <nav id="tools">
       <button data-tab="detail" class="on">概览与详情</button><button data-tab="stats">区间 Kernel</button
       ><button data-tab="nvstats">区间 NVTX</button><button data-tab="gaps">GPU 空隙</button
-      ><button data-tab="compare">双报告对比</button
+      ><button data-tab="insight">性能分析</button><button data-tab="compare">双报告对比</button
       ><select id="group">
         <option value="grid">名称 + Grid / Block</option>
         <option value="name">名称</option>
@@ -210,15 +233,40 @@
       <button id="collapse" class="icon" title="收起或展开面板">面板</button>
     </nav>
     <div id="panels">
+    <div id="analysisBar" hidden>
+      <select id="view" aria-label="分析类型">
+        <option value="launch">发射延迟</option><option value="activity">GPU 活动与并行度</option>
+        <option value="projection">NVTX GPU 投影</option><option value="memory">内存传输</option>
+        <option value="sync">同步等待</option><option value="hardware">GPU 硬件指标</option>
+        <option value="cpu">CPU 线程调度</option><option value="graph">CUDA Graph</option>
+      </select>
+      <span id="projectionTools" hidden>
+        <input id="projectionName" placeholder="模块名包含…" />
+        <button id="pagePrev">上一页</button><button id="pageNext">下一页</button>
+      </span>
+      <button id="refreshView">分析选区</button><button id="eventView" hidden>仅选中调用</button>
+      <small id="analysisRange"></small>
+    </div>
     <div id="comparebar" hidden>
       当前 A → B<input id="baseline" placeholder="另一份 .nsys-rep 路径" /><button id="browse">
         选择 B</button
-      ><button id="compare">比较全程</button>
+      ><button id="compare">加载并对比</button>
     </div>
-    <div id="note"></div>
+    <div id="comparison" hidden>
+      <select id="extent" aria-label="对比范围"><option value="full">各自全程</option><option value="range">同步可见区间</option></select>
+      <input type="text" id="anchor" placeholder="NVTX 对齐名称（可选）" />
+      <label>迭代 A<input type="number" id="iterA" value="1" min="1" /></label>
+      <label>B<input type="number" id="iterB" value="1" min="1" /></label>
+      <select id="unit" aria-label="归一化"><option value="">原始累计</option><option>Token</option><option>请求</option><option>Batch</option></select>
+      <label id="divA" hidden>A 数量<input type="number" id="normA" value="1" min="1"/></label>
+      <label id="divB" hidden>B 数量<input type="number" id="normB" value="1" min="1"/></label>
+      <select id="change" aria-label="变化筛选"><option value="">全部变化</option><option value="slower">耗时增加</option><option value="added">新增</option><option value="removed">消失</option></select>
+      <button id="applyDiff">应用</button>
+    </div>
+    <div id="note"></div><div id="charts"></div>
     <div id="result" hidden></div>
     <div id="info" class="empty">
-      <h3 id="name">选择事件查看详情</h3>
+      <h3 id="name">选择事件查看详情</h3><button id="chainView" hidden>查看发射链</button><button id="projectOne" hidden>查看此 NVTX 的 GPU 投影</button>
       <details id="symbol" hidden><summary>完整 CUDA 符号</summary><div id="signature"></div></details>
       <div id="links"></div>
       <div id="stats"></div>

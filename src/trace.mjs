@@ -1,3 +1,4 @@
+import { profiler } from './profiler.mjs'
 import fs from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -28,10 +29,8 @@ export async function prepare(sql, db, progress, saved) {
     return JSON.parse(stdout.trim() || '[]')
   }
   const query = q => /^create /i.test(q) ? cli(q) : readRows(db, q, cli)
-  const tables = saved
-    ? []
-    : (await query("select name from sqlite_master where type='table'")).map((r) => r.name)
-  const tracks = saved || []
+  const tables = (await query("select name from sqlite_master where type='table'")).map((r) => r.name)
+  const tracks = saved ? [...saved] : []
   if (!saved)
     for (const [label, key, name] of defs) {
       const t = key === 'NVTX_EVENTS' ? key : 'CUPTI_ACTIVITY_KIND_' + key
@@ -57,13 +56,18 @@ export async function prepare(sql, db, progress, saved) {
       if (!r.n) continue
       tracks.push({ ...r, label, t, lane, name })
     }
+  const sync = 'CUPTI_ACTIVITY_KIND_SYNCHRONIZATION'
+  if (tables.includes(sync) && !tracks.some(t=>t.label==='Sync')) {
+    const [r] = await query('select min(start) a,max(end) b,max(end-start) dur,count(*) n from '+sync)
+    if (r.n) tracks.push({...r,label:'Sync',t:sync,lane:"'GPU '||deviceId||' / S'||streamId",name:'syncType'})
+  }
   if (!tracks.length) throw Error('没有可显示的 CUDA 或 NVTX 事件')
   const a = Math.min(...tracks.map((x) => x.a)),
     b = Math.max(a + 1, ...tracks.map((x) => x.b))
   // Compact density overview; exact event rows are requested only for the visible interval.
   progress('汇总时间线')
-  if (!saved)
-    for (const r of tracks) {
+  for (const r of tracks) {
+      if (saved && r.hist && a === Math.min(...saved.map(v=>v.a)) && b === Math.max(...saved.map(v=>v.b))) continue
       const data = await query(
         'select min(511,cast((start-(' +
           a +
@@ -82,6 +86,7 @@ export async function prepare(sql, db, progress, saved) {
     return r
   }
   const ops = analysis(query, tracks)
+  const extra = profiler((q,spec)=>readRows(db,q,cli,{lane:'reports',spec}), tracks)
   const cache = new Map()
   const limit = 64
   const indexes = new Map()
@@ -208,7 +213,9 @@ export async function prepare(sql, db, progress, saved) {
     }
     const keys = Array.from(new Set(rows.flatMap(v => [v.k, v.symbol]).filter(Number.isSafeInteger)))
     const names = {}
-    if (keys.length && !r.label.startsWith('Mem')) {
+    if (r.label==='Sync') Object.assign(names, {1:'Event sync',2:'Stream wait',3:'Stream sync',4:'Context sync'})
+    if (r.label==='Memcpy') Object.assign(names, {1:'H2D',2:'D2H',8:'D2D',10:'P2P'})
+    if (keys.length && r.label!=='Sync' && !r.label.startsWith('Mem')) {
       for (const x of await query(
         'select id,substr(value,1,320) v from StringIds where id in (' + keys.join(',') + ')',
       ))
@@ -283,7 +290,12 @@ export async function prepare(sql, db, progress, saved) {
     if (r.label === 'Kernel' && Number.isSafeInteger(row.shortName))
       row.shortLabel = (await query('select value from StringIds where id=' + row.shortName))[0]?.value
     delete row.binaryData
-    return { row, links: await ops.links(row, r.label) }
+    const links = await ops.links(row, r.label)
+    if (r.label==='Sync' && row.eventId!=null) {
+      const api = tracks.findIndex(t=>t.label==='CUDA API')
+      for (const source of await extra.eventSource(row)) links.push({...source,i:api,record:true})
+    }
+    return {row,links}
   }
   async function find({ text, after, back, nv, exact }) {
     const i = tracks.findIndex((t) => t.label === (nv ? 'NVTX' : 'Kernel'))
@@ -316,6 +328,7 @@ export async function prepare(sql, db, progress, saved) {
   }
   return {
     ...ops,
+    ...extra,
     tracks,
     info: { a, b, tracks: tracks.map(({ label, n, hist }) => ({ label, n, hist })) },
     range,
