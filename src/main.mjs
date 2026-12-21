@@ -1,5 +1,9 @@
 import fs from 'node:fs'
-import { createHash, randomUUID } from 'node:crypto'
+import { reportKey } from './cache.mjs'
+import { closeReaders } from './sqlite.mjs'
+import { randomUUID } from 'node:crypto'
+import { startAutoPreview } from './auto.mjs'
+import { registerShortcut } from './shortcut.mjs'
 import { prepare } from './trace.mjs'
 import path from 'node:path'
 import os from 'node:os'
@@ -68,18 +72,28 @@ export async function summary(db) {
   )
   return { ...s, top, bins }
 }
+let stopPreview
+export async function deactivate() {
+  stopPreview?.()
+  await closeReaders()
+}
 export default function activate(orca) {
   const jobs = new Map()
   const root = path.join(os.homedir(), 'AppData', 'Local', 'OrcaNsys', 'v3')
   fs.mkdirSync(root, { recursive: true })
+  const preview = registerShortcut(orca, root, report)
+  stopPreview = startAutoPreview(orca, root, preview)
   const inflight = new Map()
   async function load(j) {
     const src = report(j.src)
     j.state = '检查本地缓存'
-    const hash = createHash('sha256')
-    for await (const chunk of fs.createReadStream(src)) hash.update(chunk)
-    const key = hash.digest('hex')
+    const key = await reportKey(root, src, !j.upload)
     if (inflight.has(key)) return inflight.get(key)
+    if (restored.has(key)) {
+      const viewer = await restored.get(key)
+      const { totals } = JSON.parse(fs.readFileSync(path.join(root, key, 'meta.json'), 'utf8'))
+      return { viewer, totals, key, cached: true }
+    }
     const task = (async () => {
       const dir = path.join(root, key)
       const db = path.join(dir, 'trace.sqlite'),
@@ -127,17 +141,22 @@ export default function activate(orca) {
     if (!restored.has(key)) {
       const dir = path.join(root, key)
       const saved = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8'))
-      restored.set(
+      retain(
         key,
         prepare(tools().sql, path.join(dir, 'trace.sqlite'), () => {}, saved.tracks),
       )
     }
     return restored.get(key)
   }
+  function retain(key, viewer) {
+    restored.delete(key)
+    restored.set(key, viewer)
+    if (restored.size > 3) restored.delete(restored.keys().next().value)
+  }
   const handle = (key, fn) =>
-    orca.panels.handle(key, async (input) => {
+    orca.panels.handle(key, async (input, context) => {
       try {
-        return await fn(input)
+        return await fn(input, context)
       } catch (e) {
         return { error: String(e.message).slice(-450) }
       }
@@ -205,7 +224,49 @@ export default function activate(orca) {
     child.unref()
     return { ok: true }
   })
-  for (const key of ['range', 'detail', 'find', 'stats', 'gaps', 'nvstats', 'compare'])
+  const requests = new Map()
+  handle('viewport', async ({idJob, l, h, direction}, {panel}) => {
+    const id = panel.id
+    requests.get(id)?.abort()
+    const controller = new AbortController()
+    requests.set(id, controller)
+    const { signal } = controller
+    let viewer
+    try {
+      viewer = await viewerFor(idJob)
+      signal.throwIfAborted()
+    } catch (e) {
+      if (requests.get(id) === controller) requests.delete(id)
+      throw e
+    }
+    const { a, b } = viewer.info
+    const fetch = (left, right, prefetch = false) => Promise.all(viewer.tracks.map((_, i) =>
+      viewer.range({i, l: left, h: right, signal, prefetch})))
+    let data
+    try { data = await fetch(l, h) }
+    catch (e) {
+      if (requests.get(id) === controller) requests.delete(id)
+      throw e
+    }
+    const span = h - l
+    if (span > (b - a) / 25) {
+      if (requests.get(id) === controller) requests.delete(id)
+      return { data }
+    }
+    const timer = setTimeout(async () => {
+      try {
+        for (const step of direction < 0 ? [-1, 1] : [1, -1]) {
+          if (signal.aborted) return
+          const left = l + step * span
+          if (left >= a && left + span <= b) await fetch(left, left + span, true)
+        }
+      } catch { /* speculative reads never block the UI */ }
+      finally { if (requests.get(id) === controller) requests.delete(id) }
+    }, 280)
+    signal.addEventListener('abort', () => clearTimeout(timer), {once:true})
+    return { data }
+  })
+  for (const key of ['range', 'kernelDensity', 'kernelNames', 'kernelAt', 'detail', 'find', 'stats', 'gaps', 'nvstats', 'compare'])
     handle(key, async (input) => {
       const viewer = await viewerFor(input.idJob)
       if (key === 'compare') return viewer.compare(await viewerFor(input.other), input)
@@ -214,9 +275,10 @@ export default function activate(orca) {
   handle('analyze', ({ id, timeline }) => {
     const j = jobs.get(id)
     if (j.state !== 'ready') return { state: j.state }
-    load(j)
+    j.done = load(j)
       .then(({ viewer, totals, key, cached }) => {
-        restored.set(key, viewer)
+        retain(key, viewer)
+        viewer.warm().catch(() => orca.log('密度索引不可用，使用概览'))
         return timeline ? { ...viewer.info, totals, key, cached } : totals
       })
       .then((result) => {
@@ -230,9 +292,15 @@ export default function activate(orca) {
       })
     return { state: j.state }
   })
-  handle('progress', ({ id }) => {
+  handle('progress', async ({ id, wait }) => {
     const j = jobs.get(id)
     if (!j) throw Error('会话已过期，请重新打开报告')
+    // Resolve on completion. Long exports still refresh their progress label.
+    if (wait && j.done && j.state !== 'done') {
+      let timer
+      await Promise.race([j.done, new Promise(ok => { timer = setTimeout(ok, 2000) })])
+      clearTimeout(timer)
+    }
     return { state: j.state, result: j.result || null, error: j.error || null }
   })
 }

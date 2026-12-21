@@ -68,7 +68,7 @@
       cursor: crosshair;
     }
     #map {
-      height: 54px;
+      height: 44px;
       cursor: pointer;
     }
     #plot {
@@ -122,62 +122,63 @@
     input {
       width: 155px;
     }
-    #top {
-      display: flex;
+    header, nav, footer {
+      padding: 7px 12px;
       gap: 5px;
-      overflow: auto;
-      padding: 8px 12px;
-    }
-    #top button {
-      white-space: nowrap;
-      max-width: 225px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      font-size: 12px;
-    }
-    header,
-    nav,
-    footer {
-      padding: 6px 10px;
     }
     header {
       background: #141e2b;
     }
-    button,
-    input,
-    select {
-      font-size: 12px;
-      padding: 4px 7px;
+    header strong {
+      font-size: 13px;
+      margin-right: 7px;
+    }
+    #source {
+      flex: 1;
+      min-width: 65px;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      color: #adc0d6;
+    }
+    button, input, select {
+      font: 12px/18px system-ui;
+      padding: 4px 8px;
     }
     select {
+      color: inherit;
       background: #192636;
       border: 1px solid #334057;
       border-radius: 5px;
     }
+    nav button, header button {
+      background: transparent;
+      border-color: transparent;
+    }
+    button:focus-visible, input:focus-visible, select:focus-visible {
+      outline: 2px solid #86c9ff;
+    }
+    #paths {
+      display: flex;
+      gap: 8px;
+      padding: 10px 12px;
+    }
     #msg {
       font-size: 12px;
-      padding: 5px 10px;
+      padding: 6px 12px;
+      color: #91a7c1;
     }
-    #plot {
-      max-height: 43vh;
+    body:has(main[hidden]) #msg {
+      padding: 12vh 20px;
+      text-align: center;
+      font-size: 14px;
+      color: var(--hint);
     }
-    #plot canvas {
-      touch-action: none;
-    }
-    #top button {
-      flex-shrink: 0;
-      max-width: 285px;
-    }
-    #stats {
-      grid-template-columns: repeat(auto-fit, minmax(126px, 1fr));
-      gap: 4px;
-    }
-    #stats div {
-      padding: 4px 7px;
-    }
-    #info {
-      padding: 8px 12px;
-    }
+    #scope { margin-right: auto; }
+    #tools [data-tab] { border-radius: 0; padding: 7px 10px; }
+    #tools { padding-block: 0; }
+    #tools [data-tab].on { border-color: transparent transparent #a4db68; }
+
     #links {
       display: flex;
       gap: 4px;
@@ -313,17 +314,101 @@
         padding: 4px;
       }
     }
+    :root {
+      --bg: #10151e; --surface: #182231; --line: #303e52; --text: #e4ecf6;
+      --hint: #a4b6ca; --accent: #91beff; --wash: #23344d; --bar: #344c70;
+    }
+    :root.light {
+      --bg: #fff; --surface: #f6f8fb; --line: #dfe5ed; --text: #192739;
+      --hint: #52637a; --accent: #185bb9; --wash: #eaf2ff; --bar: #d6e6ff;
+    }
+    html.light body { color-scheme: light; }
+    body, #tools, button, input, select, #hover {
+      background: var(--bg); color: var(--text); border-color: var(--line);
+    }
+    header, footer, nav, #stats div, th {
+      background: var(--surface); color: var(--text); border-color: var(--line);
+    }
+    header strong { border-color: var(--accent); font-size: 15px; }
+    #source, #msg, #note, small, footer, #file { color: var(--hint); }
+    #scope, h3, button.on, #links button, #tools .on { color: var(--accent); }
+    #tools [data-tab].on { border-color: transparent transparent var(--accent); }
+    #tools { border-top: 1px solid var(--line); }
+    #tools [data-tab] { padding: 10px 13px; border-width: 0 0 2px; }
+    button, input, select, table, h3, #msg, #scope { font-size: 13px; }
+    header button, nav button { background: transparent; border-color: transparent; }
+    #pick, #load { background: #245fba; color: white; border-radius: 6px; }
+    #pick:hover, #load:hover { background: #164d9f; }
+    button:hover, tr:hover, button.on { background: var(--wash); }
+    #hover { box-shadow: 0 5px 22px #0002; border-radius: 6px; }
+    #info:has(#stats:empty):has(#links:empty):not(.pending) { display: none; }
+    #info { padding: 14px; }
+    #ranking { padding: 12px 16px; overflow: auto; }
+    #ranking h3 { color: var(--text); display: flex; gap: 12px; align-items: center; margin-bottom: 10px; }
+    #ranking small { font-weight: 400; }
+    #ranking table { table-layout: fixed; min-width: 670px; }
+    #ranking th:first-child { width: 42%; }
+    td, th { border-color: var(--line); padding: 8px 12px; }
+    #top tr { cursor: pointer; }
+    #top button { display: block; width: 100%; padding: 0; background: transparent;
+      border: 0; text-align: left; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+      font-family: Consolas, monospace; color: var(--accent); }
+    #top td:nth-child(2) { background: linear-gradient(to right,var(--bar) var(--share),transparent var(--share)) left center / 100% 60% no-repeat; }
+    .light #links .nv { color: #a22a68; }
+    .light .difference td:nth-child(4) { color: #99510b; }
+    header strong { display: flex; align-items: center; gap: 8px; padding: 0; border: 0; }
+    .mark { width: 23px; height: 23px; flex: none; }
+    #kernels { display: flex; align-items: baseline; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+    #kernels strong { font-size: 12px; white-space: nowrap; color: var(--hint); }
+    #kernelList { display: flex; flex-wrap: wrap; gap: 5px; max-height: 72px; overflow: auto; }
+    #kernelList button { border: 1px solid var(--line); max-width: 100%; overflow: hidden;
+      text-overflow: ellipsis; white-space: nowrap; font: 13px/20px Consolas, monospace; }
+    #kernelList.focused button:not(.active):not(:hover) { opacity: .48; }
+    #selectionStats { display:flex; align-items:center; flex-wrap:wrap; gap:6px 22px; padding:6px 12px;
+      border-block:1px solid var(--line); background:var(--wash); font-size:13px; font-variant-numeric:tabular-nums; }
+    #selectionStats span { color:var(--hint); white-space:nowrap; }
+    #selectionStats b { color:var(--accent); margin-left:7px; }
+    #unfocus { color: var(--accent); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #kernelList button.active { border-color: var(--key); background: var(--wash); }
+    #kernelList button::before, #top button::before, #hover b::before {
+      content: ""; background: var(--key); width: 10px; height: 10px; border-radius: 3px;
+      display: inline-block; margin-right: 7px; vertical-align: 0; }
+    #kernelList span { margin-left: 9px; font: 12px system-ui; color: var(--hint); }
+    #hover { max-width: min(470px, 90vw); padding: 10px 13px; line-height: 1.6; }
+    .lens { width:min(438px,78vw); margin-top:7px; padding-top:5px; border-top:1px solid var(--line); }
+    .strip { position:relative; height:16px; background:var(--wash); margin:7px 2px 10px; }
+    .strip i { position:absolute; height:100%; min-width:2px; opacity:.5; border-radius:2px; }
+    .strip i.current { opacity:1; outline:2px solid var(--text); outline-offset:1px; z-index:1; }
+    .neighbor { display:flex; gap:9px; align-items:baseline; padding:3px 6px; border-radius:4px; font:12px/1.45 Consolas,monospace; }
+    .neighbor::before { content:""; flex:none; width:9px; height:9px; background:var(--key); border-radius:2px; }
+    .neighbor span:last-child { white-space:nowrap; margin-left:auto; }
+    .neighbor.current { background:var(--wash); color:var(--accent); font-weight:700; }
+    #hover b { font: 600 14px/1.6 Consolas, monospace; display:block; }
+    #hover small { margin-top: 3px; font-size: 12px; }
+    #info h3 { font: 600 15px/1.5 Consolas, monospace; color: var(--text); }
+    #symbol { margin: 5px 0 10px; color: var(--hint); }
+    #symbol summary { cursor: pointer; font-size: 12px; }
+    #signature { overflow-wrap: anywhere; user-select: text; font: 13px/1.6 Consolas, monospace; }
+    #top button { font-size: 14px; color: var(--text); }
+    #top button:hover { color: var(--accent); }
   </style>
   <header>
-    <strong>Nsight Systems</strong
-    ><input
-      id="file"
-      aria-label="报告路径"
-      placeholder="粘贴 .nsys-rep 路径，按 Enter 加载"
-      spellcheck="false"
-    /><button id="pick">选择文件</button><button id="load" disabled>加载时间线</button
-    ><button id="native">在 NVIDIA 中打开 ↗</button>
+    <strong><svg class="mark" viewBox="0 0 192 192" aria-hidden="true">
+      <rect x="3" y="3" width="186" height="186" rx="43" fill="#112942"/>
+      <g fill="#52e5ca"><rect x="30" y="43" width="88" height="25" rx="7"/><rect x="129" y="43" width="33" height="25" rx="7"/></g>
+      <g fill="#89aeff"><rect x="30" y="84" width="34" height="25" rx="7"/><rect x="75" y="84" width="87" height="25" rx="7"/></g>
+      <g fill="#c4e967"><rect x="30" y="125" width="57" height="25" rx="7"/><rect x="98" y="125" width="64" height="25" rx="7"/></g>
+    </svg>Nsight Systems</strong>
+    <span id="source">时间线</span>
+    <button id="resume" hidden>重新加载</button>
+    <button id="pick">打开报告</button>
+    <button id="toggle" aria-controls="paths" aria-expanded="false">路径</button>
+    <button id="native" disabled>在 NVIDIA 中打开 ↗</button>
   </header>
+  <div id="paths" hidden>
+    <input id="file" aria-label="报告路径" placeholder="粘贴 .nsys-rep 绝对路径" spellcheck="false" />
+    <button id="load" disabled>加载时间线</button>
+  </div>
   <div id="msg" role="status">正在接收文件…</div>
   <main hidden>
     <canvas id="map"></canvas>
@@ -337,6 +422,12 @@
       ><input placeholder="搜索名称" id="search" /><button id="prev">上一个</button
       ><button id="next">下一个</button><button id="fold">折叠 NVTX</button>
     </nav>
+    <div id="selectionStats" hidden title="按当前区间内开始的调用统计完整耗时，跨 GPU 和流累加。占比为该符号耗时除以全部 Kernel 耗时。">
+      <button id="unfocus" hidden title="取消高亮 (Esc)"></button>
+      <span>调用次数<b id="selCalls"></b></span><span>总耗时<b id="selTotal"></b></span>
+      <span>平均耗时<b id="selMean"></b></span><span>耗时占比<b id="selShare"></b></span>
+    </div>
+    <div id="kernels" hidden><strong>可见 Kernel</strong><div id="kernelList"></div></div>
     <div id="plot"><canvas id="trace"></canvas></div>
     <footer>
       滚轮缩放 · 拖动平移 · Shift 框选并统计 · 双击聚焦 · 点击轨道名折叠/展开 · ↑↓ 切换重叠事件
@@ -349,7 +440,7 @@
         <option value="grid">名称 + Grid / Block</option>
         <option value="name">名称</option>
         <option value="stream">名称 + Stream</option></select
-      ><button id="resume">重新加载</button>
+      >
     </nav>
     <div id="comparebar" hidden>
       当前 A → B<input id="baseline" placeholder="另一份 .nsys-rep 路径" /><button id="browse">
@@ -360,11 +451,17 @@
     <div id="result" hidden></div>
     <div id="info">
       <h3 id="name">选择事件查看详情</h3>
+      <details id="symbol" hidden><summary>完整 CUDA 符号</summary><div id="signature"></div></details>
       <div id="links"></div>
       <div id="stats"></div>
     </div>
-    <small style="margin-left: 14px">按累计耗时排名 · 点击定位 Kernel</small>
-    <div id="top"></div>
+    <section id="ranking">
+      <h3>Kernel 耗时排名 <small>全程 · 点击名称定位</small></h3>
+      <table>
+        <thead><tr><th>Kernel</th><th>耗时占比</th><th>累计耗时</th><th>调用次数</th><th>平均耗时</th></tr></thead>
+        <tbody id="top"></tbody>
+      </table>
+    </section>
   </main>
   <div id="hover" hidden></div>
   <script type="module" src="./timeline.js"></script>

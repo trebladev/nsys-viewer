@@ -1,5 +1,7 @@
+import fs from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
+import { readRows } from './sqlite.mjs'
 import { analysis } from './analysis.mjs'
 const run = promisify(execFile)
 // UI label, exported table suffix and event name column.
@@ -15,14 +17,17 @@ const safe = (n) => {
   return n
 }
 export async function prepare(sql, db, progress, saved) {
-  async function query(q) {
+  async function cli(q, signal) {
+    signal?.throwIfAborted()
     const { stdout } = await run(sql, ['-batch', '-json', db, q], {
       windowsHide: true,
+      signal,
       maxBuffer: 32000000,
       timeout: 300000,
     })
     return JSON.parse(stdout.trim() || '[]')
   }
+  const query = q => /^create /i.test(q) ? cli(q) : readRows(db, q, cli)
   const tables = saved
     ? []
     : (await query("select name from sqlite_master where type='table'")).map((r) => r.name)
@@ -77,11 +82,81 @@ export async function prepare(sql, db, progress, saved) {
     return r
   }
   const ops = analysis(query, tracks)
-  async function range({ i, l, h }) {
-    const r = track(i)
+  const cache = new Map()
+  const limit = 64
+  const indexes = new Map()
+  let building
+  // Prefix counts make arbitrary density bins exact with at most one partial
+  // bucket scan per boundary. Keep the derived data outside the source database.
+  function warm() {
+    return building ??= (async () => {
+      const count = 32768
+      const step = Math.ceil((b - a + 1) / count)
+      for (const [i, track] of tracks.entries()) {
+        if (track.n <= 20000) continue
+        const file = db + '.lod1-' + i
+        let prefix
+        try {
+          const bytes = await fs.readFile(file)
+          if (bytes.length === (count + 1) * 8) {
+            const values = new Float64Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length))
+            if (values[0] === 0 && values[count] === track.n &&
+                values.every((n,k) => Number.isSafeInteger(n) && (!k || n >= values[k-1]))) prefix = values
+          }
+        } catch { /* Derived files can be regenerated. */ }
+        if (!prefix) {
+          prefix = await readRows(db, '', () => null, {
+            lane: 'index', spec: { table: track.t, build: true, l: a, count, step },
+          })
+          if (!prefix) return
+          if (prefix[count] !== track.n) throw Error('密度索引计数不一致')
+          await fs.writeFile(file, new Uint8Array(prefix.buffer)).catch(() => {})
+        }
+        indexes.set(i, { start: a, step, prefix })
+      }
+    })()
+  }
+  async function range({ i, l, h, signal, prefetch = false }) {
+    signal?.throwIfAborted()
+    track(i)
     safe(l)
     safe(h)
-    if (h - l > (b - a) / 25 && r.n > 20000) return { overview: true }
+    const key = [i, l, h].join(':')
+    if (cache.has(key)) {
+      const hit = cache.get(key)
+      cache.delete(key)
+      cache.set(key, hit)
+      return hit
+    }
+    const data = await visible(i, l, h, signal, prefetch)
+    signal?.throwIfAborted()
+    if (!data.overview) cache.set(key, data)
+    if (cache.size > limit) cache.delete(cache.keys().next().value)
+    return data
+  }
+  async function visible(i, l, h, signal, prefetch) {
+    const query = (sql, spec) => readRows(db, sql, cli, {
+      signal, spec, lane: prefetch ? 'prefetch' : 'viewport',
+    })
+    const r = track(i)
+    const width = h - l
+    const index = l >= a && h <= b ? indexes.get(i) : undefined
+    if (width <= 0 || !Number.isSafeInteger(width)) throw Error('无效区间')
+    if (r.n > 20000 && width > (b - a) / 25) {
+      if (width < (b - a) / 3 && building && !indexes.has(i)) {
+        await building.catch(() => {})
+        signal?.throwIfAborted()
+      }
+      if (width >= (b - a) / 3 || (!indexes.has(i) && building)) return { overview: true }
+      // Refine the coarse overview at intermediate zooms, only for visible tiles.
+      const count = width >= (b - a) / 8 ? 128 : 256
+      const bins = await query(
+        'select min(' + (count - 1) + ',cast((start-(' + l + '))*' + count +
+        '.0/' + width + ' as integer)) i,count(*) n from ' + r.t +
+        ' where start between ' + l + ' and ' + h + ' group by 1',
+        { table: r.t, l, h, count, index: l >= a && h <= b ? indexes.get(i) : undefined })
+      return { count, bins: bins.map(x => [x.i, x.n]) }
+    }
     const nv = r.label === 'NVTX'
     const where =
       ' where start between ' +
@@ -96,6 +171,7 @@ export async function prepare(sql, db, progress, saved) {
       ' lane,' +
       r.name +
       ' k' +
+      (r.label === 'Kernel' ? ',demangledName symbol' : '') +
       (nv ? ',substr(text,1,96) title' : '')
     const rows = await query(
       'select ' + fields + ' from ' + r.t + where + ' order by start limit 501',
@@ -125,18 +201,77 @@ export async function prepare(sql, db, progress, saved) {
           r.t +
           where +
           ' group by 1',
+        { table: r.t, l, h, low: l - (nv ? 1000000 : r.dur), overlap: true, count: 512,
+          index: width > (b - a) / 64 ? index : undefined },
       )
       return { bins: bins.map((x) => [x.i, x.n]) }
     }
-    const keys = Array.from(new Set(rows.map((v) => v.k).filter(Number.isSafeInteger)))
+    const keys = Array.from(new Set(rows.flatMap(v => [v.k, v.symbol]).filter(Number.isSafeInteger)))
     const names = {}
     if (keys.length && !r.label.startsWith('Mem')) {
       for (const x of await query(
-        'select id,substr(value,1,160) v from StringIds where id in (' + keys.join(',') + ')',
+        'select id,substr(value,1,320) v from StringIds where id in (' + keys.join(',') + ')',
       ))
         names[x.id] = x.v
     }
     return { rows, names }
+  }
+  let generic
+  async function kernelDensity({ symbol, short, l, h }) {
+    const r = tracks.find(t => t.label === 'Kernel')
+    safe(l)
+    safe(h)
+    if (!r || h <= l || !Number.isSafeInteger(h - l)) return { bins: [] }
+    const match = symbol == null
+      ? 'demangledName is null and shortName=' + safe(short)
+      : 'demangledName=' + safe(symbol)
+    const rows = await query(
+      'select case when ' + match + ' then min(511,cast((start-(' + l + '))*512.0/' + (h-l) +
+      ' as integer)) else -1 end bucket,count(*) n,sum(end-start) duration from ' +
+      r.t + ' where start>=' + l + ' and start<' + h + ' group by bucket')
+    const result = { bins: [], calls: 0, total: 0, all: 0 }
+    for (const row of rows) {
+      result.all += row.duration
+      if (row.bucket < 0) continue
+      result.bins.push([row.bucket, row.n])
+      result.calls += row.n
+      result.total += row.duration
+    }
+    return result
+  }
+  function kernelNames() {
+    const r = tracks.find(t => t.label === 'Kernel')
+    if (!r) return { rows: [] }
+    // Do not assign one implementation's name to an aggregate of different symbols.
+    return generic ??= query(
+      "select s.value name,substr(d.value,1,320) signature from " + r.t +
+      " k join StringIds s on k.shortName=s.id left join StringIds d on d.id=k.demangledName" +
+      " where k.shortName in (select id from StringIds where lower(value)='kernel')" +
+      " group by k.shortName,k.demangledName limit 65",
+    ).then(rows => ({ rows }))
+  }
+  async function kernelAt({ time, radius }) {
+    const i = tracks.findIndex(t => t.label === 'Kernel')
+    if (i < 0) return {}
+    safe(time)
+    safe(radius)
+    const t = tracks[i].t
+    const select = 'select k.rowid id,k.start a,k.end b,k.deviceId gpu,k.streamId stream,' +
+      'k.shortName k,k.demangledName symbol,s.value name,substr(d.value,1,320) signature from ' + t +
+      ' k left join StringIds s on s.id=k.shortName left join StringIds d on d.id=k.demangledName '
+    const read = sql => readRows(db, sql, cli, { lane: 'viewport' })
+    const [before, after] = await Promise.all([
+      read(select + 'where k.start<=' + time + ' order by k.start desc limit 6'),
+      read(select + 'where k.start>' + time + ' order by k.start limit 6'),
+    ])
+    const candidates = [...before, ...after]
+    const distance = e => Math.max(0, e.a - time, time - e.b)
+    const event = candidates.slice().sort((x,y) => distance(x)-distance(y) ||
+      Number(y.a === time)-Number(x.a === time) || Math.abs(x.a-time)-Math.abs(y.a-time))[0]
+    if (!event || distance(event) > radius) return {}
+    const neighbors = candidates.filter(v => v.stream === event.stream && v.gpu === event.gpu)
+      .sort((x,y) => x.a-y.a)
+    return { event: { ...event, i }, neighbors }
   }
   async function detail({ i, id }) {
     const r = track(i)
@@ -145,22 +280,27 @@ export async function prepare(sql, db, progress, saved) {
     const k = row.demangledName ?? row.nameId ?? row.textId
     if (Number.isSafeInteger(k))
       row.title = (await query('select value from StringIds where id=' + k))[0]?.value
+    if (r.label === 'Kernel' && Number.isSafeInteger(row.shortName))
+      row.shortLabel = (await query('select value from StringIds where id=' + row.shortName))[0]?.value
     delete row.binaryData
     return { row, links: await ops.links(row, r.label) }
   }
-  async function find({ text, after, back, nv }) {
+  async function find({ text, after, back, nv, exact }) {
     const i = tracks.findIndex((t) => t.label === (nv ? 'NVTX' : 'Kernel'))
     if (i < 0) return {}
     const t = tracks[i].t
     const term = String(text).slice(0, 160).replaceAll("'", "''")
     const match = "instr(lower(value),lower('" + term + "'))>0"
-    const test = nv
+    const test = exact && !nv
+      ? "shortName in (select id from StringIds where value='" + String(exact).slice(0,200).replaceAll("'","''") + "')"
+      : nv
       ? '(textId in (select id from StringIds where ' +
         match +
         ") or instr(lower(text),lower('" +
         term +
         "'))>0)"
-      : 'shortName in (select id from StringIds where ' + match + ')'
+      : '(shortName in (select id from StringIds where ' + match +
+        ') or demangledName in (select id from StringIds where ' + match + '))'
     const [row] = await query(
       'select rowid id,start a,coalesce(end,start) b from ' +
         t +
@@ -179,6 +319,11 @@ export async function prepare(sql, db, progress, saved) {
     tracks,
     info: { a, b, tracks: tracks.map(({ label, n, hist }) => ({ label, n, hist })) },
     range,
+    warm,
+    clearCache: () => cache.clear(),
+    kernelDensity,
+    kernelNames,
+    kernelAt,
     detail,
     find,
   }

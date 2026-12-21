@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "nsys-viewer",
   "name": "Nsight Systems",
-  "version": "0.3.2",
+  "version": "0.10.0",
   "description": "View CUDA timelines, inspect NVTX ranges and compare Nsight Systems reports locally on Windows.",
   "execution": "trusted-worker",
   "pluginApi": 1,
@@ -12,21 +12,52 @@
   "main": "src/main.mjs",
   "capabilities": [],
   "contributes": {
-    "panels": [
+    "statusBarItems": [
       {
-        "id": "reports",
-        "title": "Nsight Systems",
+        "id": "auto-preview",
         "icon": "activity",
-        "entry": "src/view.html",
-        "ui": "html",
-        "whenHidden": "keep"
+        "text": "NSYS",
+        "tooltip": "切换大报告自动预览",
+        "command": "togglePreview"
+      }
+    ],
+    "commands": [
+      {
+        "id": "togglePreview",
+        "title": "Nsight Systems · 切换大报告自动预览"
+      },
+      {
+        "id": "openCopiedReport",
+        "title": "Nsight Systems · 打开当前报告",
+        "when": "workspace"
+      }
+    ],
+    "keybindings": [
+      { "command": "openCopiedReport", "key": "Ctrl+Alt+N", "when": "workspace" }
+    ],
+    "newFiles": [
+      {
+        "id": "open-report",
+        "title": "打开 Nsight Systems 报告",
+        "extension": ".nsys-timeline",
+        "icon": "src/trace.png"
       }
     ],
     "customEditors": [
       {
+        "id": "timeline",
+        "title": "Nsight Systems",
+        "extensions": [".nsys-timeline"],
+        "icon": "src/trace.png",
+        "entry": "src/editor.html",
+        "contentKind": "text",
+        "priority": "default"
+      },
+      {
         "id": "trace",
         "title": "Nsight Systems",
         "extensions": [".nsys-rep", ".nsys-view"],
+        "icon": "src/trace.png",
         "entry": "src/editor.html",
         "contentKind": "bytes",
         "priority": "default"
