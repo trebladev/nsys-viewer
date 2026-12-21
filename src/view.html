@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh">
+  <meta charset="utf-8" />
+  <style>
+    :root {
+      color-scheme: dark light;
+      --accent: #83c841;
+      --line: color-mix(in srgb, currentColor 14%, transparent);
+    }
+    body {
+      font: 13px/1.55 system-ui;
+      margin: 16px auto;
+      padding: 0 14px;
+      max-width: 960px;
+    }
+    h2 {
+      font-size: 18px;
+      letter-spacing: -0.4px;
+      margin: 0 0 16px;
+    }
+    h2:before {
+      content: '';
+      border-left: 4px solid var(--accent);
+      margin-right: 9px;
+    }
+    input,
+    button {
+      font: inherit;
+      padding: 8px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: transparent;
+      color: inherit;
+      min-width: 0;
+    }
+    input {
+      width: 100%;
+      box-sizing: border-box;
+      margin-bottom: 8px;
+    }
+    button {
+      cursor: pointer;
+      flex: 1;
+    }
+    button:hover {
+      border-color: var(--accent);
+    }
+    button:disabled {
+      opacity: 0.55;
+    }
+    #go {
+      background: var(--accent);
+      color: #122507;
+      font-weight: 650;
+    }
+    .row {
+      display: flex;
+      gap: 7px;
+      flex-wrap: wrap;
+    }
+    small,
+    p {
+      opacity: 0.76;
+      overflow-wrap: anywhere;
+    }
+    strong {
+      font-size: 16px;
+    }
+    #bars {
+      display: flex;
+      height: 98px;
+      align-items: end;
+      border-bottom: 1px solid var(--line);
+      gap: 1px;
+    }
+    #bars i {
+      flex: 1;
+      background: var(--accent);
+    }
+    #bars i:hover {
+      background: #54bde7;
+    }
+    section {
+      border-top: 1px solid var(--line);
+      padding: 12px 0;
+    }
+    b {
+      display: block;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      overflow: hidden;
+      font: 12px/2 monospace;
+    }
+    meter {
+      width: 100%;
+      height: 9px;
+      accent-color: var(--accent);
+    }
+    small {
+      display: block;
+      margin-bottom: 6px;
+    }
+  </style>
+  <h2>Nsight Systems</h2>
+  <input id="file" placeholder="粘贴 .nsys-rep 的 Windows 完整路径" aria-label="报告路径" />
+  <div class="row">
+    <button id="go">分析报告</button><button id="ui">在 NVIDIA 中打开 ↗</button>
+  </div>
+  <p id="status" role="status">大报告导出可能需要几分钟，请预留临时磁盘空间。</p>
+  <button id="pick">选择文件</button>
+  <button id="save">保存时间线入口 (.nsys-view)</button>
+  <main id="out"></main>
+  <script type="module" src="./view.js"></script>
+</html>

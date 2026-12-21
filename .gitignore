@@ -1,0 +1,25 @@
+# Local profiling data and derived artifacts
+*.nsys-rep
+*.nsys-view
+*.qdrep
+*.qdstrm
+*.sqlite*
+*.db
+*.db-*
+*.log
+*.etl
+*.dmp
+*.zip
+*.png
+*.jpg
+*.mp4
+reports/
+captures/
+.cache/
+.orca/
+node_modules/
+.env*
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

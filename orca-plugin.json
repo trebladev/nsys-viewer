@@ -1,0 +1,36 @@
+{
+  "manifestVersion": 2,
+  "id": "nsys-viewer",
+  "name": "Nsight Systems",
+  "version": "0.3.2",
+  "description": "View CUDA timelines, inspect NVTX ranges and compare Nsight Systems reports locally on Windows.",
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "engines": {
+    "orca": ">=1.4.291"
+  },
+  "main": "src/main.mjs",
+  "capabilities": [],
+  "contributes": {
+    "panels": [
+      {
+        "id": "reports",
+        "title": "Nsight Systems",
+        "icon": "activity",
+        "entry": "src/view.html",
+        "ui": "html",
+        "whenHidden": "keep"
+      }
+    ],
+    "customEditors": [
+      {
+        "id": "trace",
+        "title": "Nsight Systems",
+        "extensions": [".nsys-rep", ".nsys-view"],
+        "entry": "src/editor.html",
+        "contentKind": "bytes",
+        "priority": "default"
+      }
+    ]
+  }
+}
