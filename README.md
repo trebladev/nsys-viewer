@@ -61,7 +61,7 @@ orca plugin install . --json
 
 | 场景 | 操作 |
 | --- | --- |
-| 查看一次调用 | Ctrl + 滚轮缩放、拖动平移、双击聚焦。单击 Kernel 查看 Grid、Block、寄存器、共享内存和 Stream 等信息。 |
+| 查看一次调用 | 滚轮优先上下滚动轨道，轨道全部可见时左右平移时间线。Ctrl + 滚轮缩放、拖动平移、双击聚焦。单击 Kernel 查看 Grid、Block、寄存器、共享内存和 Stream 等信息。 |
 | 追踪 CPU 与 GPU 的关系 | 详情按钮可跳到同一进程、相同 correlation ID 的 CUDA Runtime API。NVTX 关联取该 API 开始时同一线程上的范围。 |
 | 分析一段迭代 | 点击 **框选** 后拖动，或按住 Shift 拖动。按名称、Grid 和 Block 或 Stream 分组，点击统计行定位最慢事件。 |
 | 查看空隙 | **GPU 空隙** 按设备合并各流记录的 Kernel、Memcpy、Memset 时间区间。点击行显示黄色标记。未记录活动不能单独证明硬件空闲。 |

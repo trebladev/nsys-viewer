@@ -1253,11 +1253,30 @@ map.onpointerup = e => {
 map.onpointercancel = () => { overviewDrag = null }
 map.ondblclick = () => setView(A,B)
 
-canvas.onwheel = (e) => {
-  if (!e.ctrlKey || e.offsetX < pad) return
+function timelineWheel(e, container, width, left, sync) {
+  if (!model || width <= 0) return
+  if (e.ctrlKey) {
+    if (e.offsetX < left || !e.deltaY) return
+    e.preventDefault()
+    if (sync) $('extent').value = 'range'
+    const anchor = L + (H - L) * clamp((e.offsetX - left) / width, 0, 1)
+    zoom(Math.exp(clamp(e.deltaY * 0.005, -1, 1)), anchor)
+    return
+  }
+  // Preserve native vertical scrolling even at the first and last track.
+  if (container.scrollHeight > container.clientHeight) return
+  const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? width : 1
+  const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY
+  if (!delta) return
   e.preventDefault()
-  zoom(Math.exp(clamp(e.deltaY * 0.005, -1, 1)), time(e.offsetX))
+  const span = H - L
+  const shift = Math.sign(delta) * Math.max(1, Math.round(Math.abs(delta) * unit * span / width))
+  const next = clamp(L + shift, A, B - span)
+  if (next === L) return
+  if (sync) $('extent').value = 'range'
+  setView(next, next + span)
 }
+$('plot').onwheel = e => timelineWheel(e, $('plot'), canvas.clientWidth - pad, pad, false)
 function under(e) {
   const x = e.offsetX, y = e.offsetY
   if (x < pad) return []
@@ -1499,12 +1518,7 @@ function signalChart(label,values,summary,color,scale=0,items=[],sync=false) {
     c.title=hit?.title || (items.length?'':label+' · '+(values[Math.floor(f*values.length)]?.toFixed(3)??'无采样'))
   }
   if(sync) {
-    c.onwheel=e=>{
-      if (!e.ctrlKey) return
-      e.preventDefault()
-      $('extent').value='range'
-      zoom(Math.exp(clamp(e.deltaY*.005,-1,1)),L+(H-L)*e.offsetX/c.clientWidth)
-    }
+    c.onwheel = e => timelineWheel(e, $('panels'), c.clientWidth, 0, true)
     let start
     c.onpointerdown=e=>{start=e.offsetX;c.setPointerCapture(e.pointerId)}
     c.onpointerup=e=>{
