@@ -816,6 +816,8 @@ function render() {
     usable = Math.max(w - pad, 1)
   const light = lightMode()
   const theme = window.nsysTheme || {}
+  if(tab==='patterns')explore.patterns.draw(context,pad,w,L,H,theme)
+  if(tab==='layers')explore.layers.draw(context,pad,w,L,H,theme)
   const m = context(map, 40)
   const mw = map.clientWidth
   const left = mw*(L-A)/(B-A), right = mw*(H-A)/(B-A)
@@ -1491,7 +1493,8 @@ canvas.onpointerup = (e) => {
       remember()
       toggleBox(false)
       setView(time(Math.min(e.offsetX, d.x)), time(Math.max(e.offsetX, d.x)))
-      switchTo('stats')
+      if(tab==='patterns')explore.patterns.scan({a:L,b:H})
+      else switchTo('stats')
     }
     return
   }
@@ -1802,6 +1805,7 @@ async function analyzePanel(key,ticket) {
 }
 
 const explore=explorerPanels({
+  paint:()=>requestAnimationFrame(render),
   fmt,go:switchTo,zoom:v=>{remember();clearSelection();setView(v.a,v.b)},
   jump:(label,event)=>jumpTo(label,event,true),title:titleRow,range:()=>({a:L,b:H,base:A}),
   call:(view,args)=>rpc('inspect',{view,idJob:model.key,l:L,h:H,...args})
@@ -1810,9 +1814,12 @@ async function switchTo(key,refresh=false) {
   clearTimeout(tabTimer)
   const ticket = ++queryId
   tab = key
+  if(key!=='patterns')$('patternTrack').hidden=true
+  $('layerTrack').hidden=true
+  $('result').classList.toggle('layers',key==='layers')
   $('result').classList.toggle('iteration',key==='iteration')
   if(key!=='insight')resetInsight()
-  $('dock').classList.toggle('analysis',['insight','compare','replays','iteration','gap'].includes(key))
+  $('dock').classList.toggle('analysis',['insight','compare','replays','iteration','gap','patterns','layers'].includes(key))
   $('analysisBar').hidden=key!=='insight'
   $('comparison').hidden=key!=='compare'
   $('charts').replaceChildren()
@@ -1840,7 +1847,7 @@ async function switchTo(key,refresh=false) {
     mode = $('group').value
   note.textContent = '正在统计…'
   try {
-    if(['gap','replays','iteration'].includes(key))return await explore.show(key,()=>ticket===queryId)
+    if(['gap','replays','iteration','patterns','layers'].includes(key))return await explore.show(key,()=>ticket===queryId)
     if(key==='compare'||key==='insight') return await analyzePanel(key,ticket)
     const r = await rpc(key, { idJob: model.key, l, h, mode, other: otherKey })
     if (ticket !== queryId) return

@@ -1,4 +1,6 @@
 import { reportTable } from './tables.js'
+import { patternPanel } from './patterns.js'
+import { layerPanel } from './layers.js'
 
 const $=id=>document.getElementById(id)
 function button(label,action,title=label){
@@ -19,11 +21,13 @@ function table(headers,rows,format,actions){
   const body=$('result').lastElementChild.tBodies[0]
   rows.forEach((v,i)=>body.rows[i].lastElementChild.append(...actions(v)))
 }
-export function explorerPanels({fmt,call,go,jump,zoom,range,title}) {
+export function explorerPanels({fmt,call,go,jump,zoom,range,title,paint}) {
+  const patterns=patternPanel({fmt,call,jump,zoom,range,title,paint,bar,button,table,restart:()=>go('patterns')})
+  const layers=layerPanel({fmt,call,jump,zoom,range,title,paint,bar,button,go})
   let slots={},gap,offset=0,mode='signature',list,selected=0
   const signed=n=>(n>0?'+':'')+fmt(n)
   const label=v=>v.number?'#'+v.number:fmt(v.a-range().base)+' – '+fmt(v.b-range().base)
-  function reset(){slots={};gap=null;offset=selected=0;list=null}
+  function reset(){layers.reset();patterns.reset();slots={};gap=null;offset=selected=0;list=null}
   function choose(side,v){
     slots[side]=v.number?{number:v.number}:{a:v.a,b:v.b}
     go('iteration')
@@ -145,6 +149,8 @@ export function explorerPanels({fmt,call,go,jump,zoom,range,title}) {
       v=>['a','b'].filter(k=>v[k]).map(k=>button(k.toUpperCase(),()=>jump('Kernel',{...v[k],name:v.name}))))
   }
   async function show(key,valid){
+    if(key==='patterns')return patterns.show(valid)
+    if(key==='layers')return layers.show(valid)
     if(key==='gap'){
       if(!gap)return go('gaps')
       const r=await call('gap',{l:gap.a,h:gap.b,device:gap.gpu})
@@ -170,7 +176,7 @@ export function explorerPanels({fmt,call,go,jump,zoom,range,title}) {
     const r=await call('iteration',{...slots,mode})
     if(valid())comparison(r)
   }
-  return {reset,show,openGap(v,l,h){
+  return {reset,show,patterns,layers,openGap(v,l,h){
     gap={...v,boundary:v.a===l||v.b===h,original:{a:l,b:h}}
     go('gap')
   }}

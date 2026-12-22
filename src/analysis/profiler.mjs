@@ -1,4 +1,5 @@
 import { explorers } from './explore.mjs'
+import { layerScanner } from './layers.mjs'
 import { overview, explain } from './insights.mjs'
 import { streamBins } from './streams.mjs'
 import { signatureKey } from './diagnostics.mjs'
@@ -185,7 +186,55 @@ export function profiler(query, tracks) {
       order by total desc limit 150`)
     return rows.length?{rows}:{missing:'区间内没有可识别的 Graph 节点。需有 Graph 工作负载并采集节点级 CUDA Graph 跟踪。'}
   }
+  async function patterns(l,h) {
+    if(!K)return {missing:'报告没有 Kernel 记录'}
+    const fields=await cols(K.t)
+    if(!fields.has('streamId')||!fields.has('deviceId'))return {missing:'缺少 GPU 或 Stream 编号，无法分流匹配'}
+    const field=k=>fields.has(k)?k:'null'
+    const source=`from ${K.t} where ${range(l,h)} and end>start`
+    const [{n}]=await query(`select count(*) n ${source}`)
+    if(n>50000){
+      // Suggest the busiest of 512 equal bins. Subdivide on the next
+      // request if an unusually dense bin still exceeds the scan limit.
+      const width=Math.ceil((h-l)/512)
+      const bins=await query(`select cast((start-(${l}))/${width} as integer) bin,count(*) hits
+        ${source} group by 1 order by 1`)
+      let left=0
+      for(let i=1;i<bins.length;i++)if(bins[i].hits>bins[left].hits)left=i
+      let right=left,hits=bins[left].hits
+      // Keep nearby instances for comparisons without transferring a full trace.
+      while(hits<12000&&(left>0||right+1<bins.length)){
+        const before=bins[left-1],after=bins[right+1]
+        const prev=!after||(before&&bins[left].bin-before.bin<=after.bin-bins[right].bin)
+        const next=prev?before:after
+        if(hits+next.hits>25000)break
+        hits+=next.hits
+        if(prev)left--
+        else right++
+      }
+      const a=l+bins[left].bin*width,b=Math.min(h,l+(bins[right].bin+1)*width)
+      return {missing:`区间有 ${n.toLocaleString()} 个 Kernel，超过 50,000 个，请缩小范围`,
+        peak:b-a<h-l?{a,b,hits}:null}
+    }
+    // SSH responses are capped at 40,000 rows per query.
+    const sql=`select rowid id,start a,end b,deviceId gpu,streamId stream,
+      ${field('globalPid')} pid,${field('contextId')} ctx,
+      coalesce(${field('demangledName')},shortName) sym,shortName short
+      ${source} order by start,rowid limit 25000`
+    const rows=await query(sql)
+    if(n>25000)rows.push(...await query(sql+' offset 25000'))
+    const ids=[...new Set(rows.flatMap(r=>[r.sym,r.short]).filter(Number.isSafeInteger))]
+    const names={}
+    for(let i=0;i<ids.length;i+=1000){
+      const batch=ids.slice(i,i+1000)
+      for(const {id,name} of await query(`select id,substr(value,1,1024) name from StringIds where id in (${batch})`))
+        names[id]=name
+    }
+    return {rows,names}
+  }
   const actions={
+    layers:layerScanner(query,K,cols),
+    patterns,
     ...explorers(query,tracks,cols),
     overview:async(l,h)=>overview(query,K,R,(await activity(l,h)).rows,l,h,K?await cols(K.t):new Set()),
     streams:(l,h)=>streamBins(query,K,l,h),

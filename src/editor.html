@@ -100,6 +100,17 @@
     #kernelList,#links,#panels,#plot { scrollbar-color:var(--edge) transparent }
     #tools { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:thin }
     #tools select { flex:none }
+    #patternTrack { flex:none; cursor:pointer; height:30px; max-width:100% }
+    #layerTrack { flex:none; cursor:pointer; height:54px; max-width:100% }
+    #result .layerGrid { display:grid;grid-template-columns:repeat(16,1fr);gap:3px }
+    #result .layerGrid button { padding:0;margin:0;min-width:0;color:#122535;background:#62d8c0 }
+    #result .layerGrid [data-kind="Full"] { background:#91b9ff }
+    #result .layerGrid [aria-pressed="true"] { background:#ffc266 }
+    #result.layers summary {cursor:pointer}
+    #result.layers td:nth-child(3) { max-width:36vw;text-align:left;text-overflow:ellipsis;overflow:hidden }
+    @media(max-width:660px){ #result .layerGrid {grid-template-columns:repeat(8,1fr)} }
+    #result details summary { cursor:pointer; padding:6px 12px; color:var(--accent) }
+    #result details td { max-width:260px; overflow:hidden; text-overflow:ellipsis }
     #trackMenu button { width:100%; justify-content:flex-start; color:var(--accent) }
     #spanText { font:12px Consolas,monospace }
     #links { display:flex; gap:4px; overflow-x:auto; scrollbar-width:thin; margin:5px 0 }
@@ -252,6 +263,8 @@
       <div class="overview"><div><small>可见时长</small><span id="scope"></span></div>
       <button id="pinned" hidden></button><select id="bookmarks" hidden aria-label="区间书签" style="max-width:150px"><option value="">区间书签</option><option value="clear">清空书签</option></select>
       <canvas id="map" title="拖动窗口平移 · 拖动边界调整范围 · 在外部拖动框选 · 双击显示全程"></canvas></div>
+      <canvas id="patternTrack" hidden title="点击实例定位并与典型实例对比"></canvas>
+      <canvas id="layerTrack" hidden title="点击定位到该层"></canvas>
       <div id="plot"><canvas id="ruler"></canvas><canvas id="trace"></canvas></div>
     <div id="selectionStats" hidden title="按当前区间内开始的调用统计完整耗时，跨 GPU 和流累加。占比为该符号耗时除以全部 Kernel 耗时。">
       <button id="unfocus" hidden title="取消高亮 (Esc)"></button>
@@ -265,7 +278,7 @@
       <div id="split" title="拖动调整面板高度"></div>
     <nav id="tools">
       <button data-tab="detail" class="on">概览与详情</button><button data-tab="stats">区间 Kernel</button
-      ><button data-tab="nvstats">区间 NVTX</button><button data-tab="gaps">GPU 空隙</button
+      ><button data-tab="layers">逐层结构</button><button data-tab="patterns">模式识别</button><button data-tab="nvstats">区间 NVTX</button><button data-tab="gaps">GPU 空隙</button
       ><button data-tab="replays">Graph Replay</button><button data-tab="iteration">迭代对比</button><button data-tab="insight">性能分析</button><button data-tab="compare">双报告对比</button
       ><select id="group">
         <option value="grid">名称 + Grid / Block</option>

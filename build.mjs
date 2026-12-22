@@ -17,6 +17,8 @@ const shared = [
   'analysis/insights.mjs', 'analysis/streams.mjs', 'analysis/explore.mjs',
   'orca/auto.mjs', 'orca/shortcut.mjs', 'orca/watcher.mjs',
   'timeline/timeline.js', 'panels/tables.js', 'panels/explore.js',
+  'panels/patterns.js', 'analysis/patterns.mjs',
+  'analysis/layers.mjs', 'panels/layers.js',
 ].map(name => 'src/' + name)
 
 try {
