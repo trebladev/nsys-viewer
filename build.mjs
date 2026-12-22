@@ -11,11 +11,16 @@ fs.mkdirSync(out, {recursive:true})
 const base = path.join(out, id + '-' + version)
 const stage = fs.mkdtempSync(path.join(out, '.build-'))
 const shared = [
+  'remote/ssh.mjs','remote/pool.mjs','remote/session.mjs','remote/worker.py',
+  'core/viewer-store.mjs','core/jobs.mjs','core/prefetch.mjs',
+  'analysis/bounds.mjs','analysis/comparison.mjs','analysis/distribution.mjs','panels/comparison.js','panels/remote-cache.js',
   'main.mjs', 'editor.html', 'trace.png',
   'core/cache.mjs', 'core/remote.mjs', 'core/sqlite.mjs', 'core/trace.mjs',
   'analysis/analysis.mjs', 'analysis/profiler.mjs', 'analysis/diagnostics.mjs',
   'analysis/insights.mjs', 'analysis/streams.mjs', 'analysis/explore.mjs',
   'orca/auto.mjs', 'orca/shortcut.mjs', 'orca/watcher.mjs',
+  'timeline/format.js','timeline/palette.js','timeline/canvas.js','timeline/toolbar.js',
+  'timeline/navigation.js','timeline/client.js','panels/insight.js',
   'timeline/timeline.js', 'panels/tables.js', 'panels/explore.js',
   'panels/patterns.js', 'analysis/patterns.mjs',
   'analysis/layers.mjs', 'panels/layers.js',

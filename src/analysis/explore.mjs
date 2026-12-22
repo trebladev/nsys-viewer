@@ -17,6 +17,16 @@ const runtime=(R,alias)=>`select rr.rowid from ${R.t} rr
 export function explorers(query,tracks,cols) {
   const gpu=tracks.filter(t=>['Kernel','Memcpy','Memset'].includes(t.label))
   const K=gpu.find(t=>t.label==='Kernel'), R=tracks.find(t=>t.label==='CUDA API')
+  // Check all tracked streams before interpreting a single-stream gap.
+  async function sequenceGap(l,h,{device}){
+    integer(device)
+    for(const t of gpu){
+      const rows=await query(`select 1 from ${t.t} where deviceId=${device} and start<${h}
+        and end>${l} and end>start limit 1`)
+      if(rows.length)return {occupied:true}
+    }
+    return gap(l,h,{device})
+  }
   async function gap(l,h,{device}) {
     integer(device)
     const events=[]
@@ -41,7 +51,7 @@ export function explorers(query,tracks,cols) {
     const [api]=await query(`select r.rowid id,r.start a,r.end b,s.value name from ${R.t} r
       left join StringIds s on s.id=r.nameId where r.rowid=${integer(next.api)}`)
     if(!api)return result
-    const before=Math.max(0,api.a-l), after=Math.max(0,h-api.b)
+    const before=Math.min(h-l,Math.max(0,api.a-l)), after=Math.min(h-l,Math.max(0,h-api.b))
     const parts=[before,h-l-before-after,after]
     const graph=/graphlaunch/i.test(api.name)
     return {...result,api,parts,graph,offset:h-api.b,
@@ -131,7 +141,9 @@ export function explorers(query,tracks,cols) {
     const rows=[...map.values()]
     for(const row of rows)Object.assign(row,explain(row.a,row.b,1,1))
     rows.sort((x,y)=>Math.abs(y.delta)-Math.abs(x.delta))
-    return {a:a.meta,b:b.meta,count:rows.length,delta:rows.reduce((n,v)=>n+v.delta,0),rows:rows.slice(0,200)}
+    const volume=rows.reduce((n,v)=>n+v.volume,0)
+    const rate=rows.reduce((n,v)=>n+v.rate,0)
+    return {volume,rate,a:a.meta,b:b.meta,count:rows.length,delta:rows.reduce((n,v)=>n+v.delta,0),rows:rows.slice(0,200)}
   }
-  return {gap,replays,iteration}
+  return {gap,sequenceGap,replays,iteration}
 }

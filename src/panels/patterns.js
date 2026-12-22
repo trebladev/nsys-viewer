@@ -1,7 +1,7 @@
-import {streams,discover} from '../analysis/patterns.mjs'
+import {streams,discover,sequenceCost} from '../analysis/patterns.mjs'
 import {reportTable} from './tables.js'
 
-export function patternPanel({fmt,range,zoom,call,title,bar,button,table,jump,paint,restart}){
+export function patternPanel({openGap,fmt,range,zoom,call,title,bar,button,table,jump,paint,restart}){
   const strip=document.getElementById('patternTrack')
   const note=document.getElementById('note')
   let lanes,scope,lane,events,groups,current,selected,search,page,tiles=[]
@@ -67,6 +67,24 @@ export function patternPanel({fmt,range,zoom,call,title,bar,button,table,jump,pa
     s.onchange=()=>action(s.value)
     return s
   }
+  async function explainGap(g,instance){
+    const row=bar()
+    row.textContent='最大单流间隔 '+fmt(g.d)+' · 正在核对同卡所有流…'
+    try{
+      const r=await call('sequenceGap',{l:g.a,h:g.b,device:g.gpu})
+      if(!row.isConnected)return
+      const pad=Math.max(1,Math.round(g.d*.2))
+      const locate=()=>zoom({a:g.a-pad,b:g.b+pad})
+      if(r.occupied){
+        row.textContent='最大单流间隔 '+fmt(g.d)+'，同卡还有其他活动，不能全部计为 GPU 空隙。'
+        row.append(button('定位单流间隔',locate))
+        return
+      }
+      row.textContent='最大 GPU 记录空隙 '+fmt(g.d)+' · '+
+        (r.parts?r.api.name+' 重叠 '+fmt(r.parts[1])+' · '+r.lead:'没有唯一关联的发射 API')
+      row.append(button('查看空隙与发射链',()=>{locate();openGap(g,instance.a,instance.b)}))
+    }catch(e){row.textContent='核对间隔失败 · '+e.message}
+  }
   function display(){
     document.getElementById('result').replaceChildren()
     const offset=t=>fmt(t-scope.base)
@@ -93,8 +111,14 @@ export function patternPanel({fmt,range,zoom,call,title,bar,button,table,jump,pa
     title((search?'同算子顺序，未知按签名':type==='重复序列'?'连续签名相同':'结构候选 · '+type)+
       '　P50 '+fmt(typical.span)+'　P95 '+fmt(p95)+'　Max '+fmt(worst.span))
     const sample=events.slice(selected.start,selected.start+size)
-    title(sample.map((e,i)=>(i===split?'【'+type.split(' · ')[1]+'】 ':'')+label(e)).join(' → '))
+    const cur=sequenceCost(sample),ref=sequenceCost(events.slice(typical.start,typical.start+size))
+    const delta=cur.span-ref.span,wait=cur.idle-ref.idle,execution=cur.busy-ref.busy
     const signed=n=>(n>0?'+':'')+fmt(n)
+    const lead=delta>0?(wait>execution?'间隔增加为主':'执行覆盖增加为主'):delta<0?'跨度缩短':'跨度持平'
+    title('#'+selected.number+' 对典型 #'+typical.number+' · '+lead+'　跨度 '+signed(delta)+
+      ' = 单流 Kernel 覆盖 '+signed(execution)+' + 间隔 '+signed(wait)+'　Kernel 累计 '+signed(cur.work-ref.work))
+    if(cur.longest)void explainGap(cur.longest,selected)
+    title(sample.map((e,i)=>(i===split?'【'+type.split(' · ')[1]+'】 ':'')+label(e)).join(' → '))
     const actions=bar()
     actions.append(button('定位 #'+selected.number,()=>locate(selected)))
     if(page)actions.append(button('上一页',()=>{page--;display()}))

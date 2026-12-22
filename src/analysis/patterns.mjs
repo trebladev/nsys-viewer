@@ -139,3 +139,19 @@ export function discover(events,selection){
   }
   return [...groups.values()].sort((a,b)=>b.items.length*b.size-a.items.length*a.size)
 }
+
+// The span is the union of observed executions plus gaps, even for nested events.
+export function sequenceCost(events){
+  let edge=events[0].a,work=0,idle=0,longest=null
+  for(const e of events){
+    work+=e.b-e.a
+    if(e.a>edge){
+      const d=e.a-edge
+      idle+=d
+      if(!longest||d>longest.d)longest={a:edge,b:e.a,d,gpu:e.gpu}
+    }
+    edge=Math.max(edge,e.b)
+  }
+  const span=edge-events[0].a
+  return {span,work,idle,busy:span-idle,longest}
+}

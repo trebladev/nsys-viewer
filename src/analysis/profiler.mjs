@@ -1,19 +1,13 @@
 import { explorers } from './explore.mjs'
 import { layerScanner } from './layers.mjs'
-import { overview, explain } from './insights.mjs'
+import { overview } from './insights.mjs'
 import { streamBins } from './streams.mjs'
-import { signatureKey } from './diagnostics.mjs'
+import {distributions} from './distribution.mjs'
+import {comparison} from './comparison.mjs'
 // Range analyses use nanoseconds. Durations of launches are attributed by start;
 // activity is clipped at both edges before unioning streams.
-const int = n => {
-  if (!Number.isSafeInteger(n)) throw Error('无效的整数参数')
-  return n
-}
-const quote = s => "'" + String(s || '').slice(0,512).replaceAll("'","''") + "'"
-function bounds(l,h) {
-  if (int(h) <= int(l) || !Number.isSafeInteger(h-l)) throw Error('无效的时间范围')
-}
-export function profiler(query, tracks) {
+import {int,quote,bounds} from './bounds.mjs'
+export function profiler(query, tracks, remoteQuantiles=false) {
   const get = label => tracks.find(t => t.label === label)
   const K = get('Kernel'), M = get('Memcpy'), R = get('CUDA API'), N = get('NVTX'), S = get('Sync')
   const gpu = tracks.filter(t => ['Kernel','Memcpy','Memset'].includes(t.label))
@@ -254,72 +248,7 @@ export function profiler(query, tracks) {
     if (!hit) throw Error('报告中找不到指定的 NVTX 或迭代序号')
     return hit.a
   }
-  let recent
-  async function distribution(l,h,mode) {
-    const key=[l,h,mode].join(':')
-    if (recent?.key===key) return recent.value
-    const value=await computeDistribution(l,h,mode)
-    recent={key,value}
-    return value
-  }
-  async function computeDistribution(l,h,mode) {
-    bounds(l,h)
-    if (!K) return {rows:[],bins:[]}
-    const dim=mode==='grid'?"printf('%dx%dx%d / %dx%dx%d',gridX,gridY,gridZ,blockX,blockY,blockZ)":
-      mode==='stream'?"printf('GPU %d / S%d',deviceId,streamId)":"''"
-    const symbol = mode==='signature' ? await signatureKey(query,K.t) : 'shortName'
-    const rows=await query(`with jobs as (select ${symbol} k,${dim} dim,end-start d from ${K.t}
-        where ${range(l,h)}), ranked as (select *,row_number() over(partition by k,dim order by d) rn,
-        count(*) over(partition by k,dim) n from jobs)
-      select s.value name,dim,n,sum(d) total,max(case when rn=(n+1)/2 then d end) p50,
-        max(case when rn=(9*n+9)/10 then d end) p90,max(case when rn=(99*n+99)/100 then d end) p99
-      from ranked join StringIds s on s.id=k group by k,dim order by total desc limit 12000`)
-    if (rows.length===12000) throw Error('对比分组过多，请缩小区间或按名称分组')
-    const bins=await query(`select cast((start-(${l}))*256.0/${h-l} as int) bin,count(*) n from ${K.t}
-      where ${range(l,h)} group by 1`)
-    const events=await query(`select start a,end b,streamId stream,deviceId gpu,shortName k from ${K.t}
-      where ${range(l,h)} order by start limit 301`)
-    if (events.length && events.length<=300) {
-      const ids=[...new Set(events.map(e=>int(e.k)))]
-      const names=await query('select id,substr(value,1,180) name from StringIds where id in ('+ids.join(',')+')')
-      const map=new Map(names.map(v=>[v.id,v.name]))
-      for(const e of events) e.name=map.get(e.k)
-    }
-    return {rows,bins,events:events.length<=300?events:[]}
-  }
-  async function duo(other,input) {
-    const {filter,index=1,indexB=1,mode}=input
-    const [x,y]=await Promise.all([anchor(filter,index),other.anchor(filter,indexB)])
-    const full=input.full
-    const l=full?Math.min(...tracks.map(t=>t.a)):input.l
-    const h=full?Math.max(...tracks.map(t=>t.b)):input.h
-    bounds(l,h)
-    const bl=full?other.info.a:l-x+y, bh=full?other.info.b:h-x+y
-    const [a,b]=await Promise.all([distribution(l,h,mode),other.distribution(bl,bh,mode)])
-    const map=new Map()
-    for(const [list,side] of [[a.rows,'a'],[b.rows,'b']]) for(const v of list) {
-      const id=JSON.stringify([v.name,v.dim])
-      const item=map.get(id)||{name:v.name,dim:v.dim}
-      item[side]=v
-      map.set(id,item)
-    }
-    const da=int(input.da??1),db=int(input.db??1)
-    if(da<1||db<1) throw Error('归一化数量应为正整数')
-    const rows=[...map.values()]
-    const summary={a:0,b:0,added:0,removed:0,slower:0,faster:0}
-    for(const row of rows) {
-      Object.assign(row,explain(row.a,row.b,da,db))
-      summary.a+=(row.a?.total||0)/da
-      summary.b+=(row.b?.total||0)/db
-      if(!row.a)summary.added++
-      else if(!row.b)summary.removed++
-      else if(row.delta>0)summary.slower++
-      else if(row.delta<0)summary.faster++
-    }
-    rows.sort((u,v)=>Math.abs(v.delta)-Math.abs(u.delta))
-    const filtered=rows.filter(v=>input.state==='added'?!v.a:input.state==='removed'?!v.b:input.state==='slower'?v.a&&v.delta>0:input.state==='faster'?v.b&&v.delta<0:true)
-    return {summary,rows:filtered.slice(0,200),count:filtered.length,x,y,l,h,bl,bh,
-      clipped:bl<other.info.a || bh>other.info.b,series:[a.bins,b.bins],events:[a.events,b.events]}
-  }
+  const distribution=distributions(query,K,range,remoteQuantiles)
+  const duo=comparison(tracks,anchor,distribution)
   return {inspect,anchor,distribution,duo,eventSource}
 }

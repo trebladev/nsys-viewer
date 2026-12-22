@@ -1,11 +1,23 @@
-// Retain the full counts even when a report repeats a warning many times.
-export async function diagnostics(query, tables) {
-  if (!tables.includes('DIAGNOSTIC_EVENT')) return null
-  const fields = new Set((await query('pragma table_info(DIAGNOSTIC_EVENT)')).map(c=>c.name))
-  if (!fields.has('severity') || !fields.has('text')) return null
-  const rows = await query(`select severity,substr(text,1,1200) message,count(*) n,
+const warningGroups=`select severity,substr(text,1,1200) message,count(*) n,
     sum(count(*)) over(partition by severity) total from DIAGNOSTIC_EVENT
-    where severity>=2 group by severity,text order by severity desc,n desc limit 50`)
+    where severity>=2 group by severity,text order by severity desc,n desc limit 50`
+
+// Retain the full counts even when a report repeats a warning many times.
+export async function diagnostics(query, tables, parallel=false) {
+  // Warm SSH loads submit the independent probes in one microtask. Older
+  // exports can omit this table or its columns, so validate before consuming.
+  const probes=parallel ? await Promise.allSettled([
+    query('pragma table_info(DIAGNOSTIC_EVENT)'), query(warningGroups)
+  ]) : null
+  tables=await tables
+  function result(i){
+    if(probes[i].status==='rejected')throw probes[i].reason
+    return probes[i].value
+  }
+  if (!tables.includes('DIAGNOSTIC_EVENT')) return null
+  const fields = new Set((parallel?result(0):await query('pragma table_info(DIAGNOSTIC_EVENT)')).map(c=>c.name))
+  if (!fields.has('severity') || !fields.has('text')) return null
+  const rows = parallel?result(1):await query(warningGroups)
   const counts = new Map(rows.map(r=>[r.severity,r.total]))
   // Count separately if the limit cuts off all lower-severity groups.
   if (rows.length===50) {

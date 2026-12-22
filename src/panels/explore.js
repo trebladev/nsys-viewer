@@ -22,7 +22,7 @@ function table(headers,rows,format,actions){
   rows.forEach((v,i)=>body.rows[i].lastElementChild.append(...actions(v)))
 }
 export function explorerPanels({fmt,call,go,jump,zoom,range,title,paint}) {
-  const patterns=patternPanel({fmt,call,jump,zoom,range,title,paint,bar,button,table,restart:()=>go('patterns')})
+  const patterns=patternPanel({fmt,call,openGap,jump,zoom,range,title,paint,bar,button,table,restart:()=>go('patterns')})
   const layers=layerPanel({fmt,call,jump,zoom,range,title,paint,bar,button,go})
   let slots={},gap,offset=0,mode='signature',list,selected=0
   const signed=n=>(n>0?'+':'')+fmt(n)
@@ -140,6 +140,7 @@ export function explorerPanels({fmt,call,go,jump,zoom,range,title,paint}) {
     const tools=$('result').querySelector('.exploreBar')
     tools.append(button('定位 A',()=>zoom(a),label(a)),button('定位 B',()=>zoom(b),label(b)))
     title('跨度 '+fmt(a.span)+' → '+fmt(b.span)+'　Δ '+signed(b.span-a.span)+'　Kernel 累计 Δ '+signed(r.delta))
+    title('累计差值分解　次数变化（含新增及消失） '+signed(r.volume)+'　单次耗时变化 '+signed(r.rate))
     if(graph)title('Launch API Δ '+signed((b.y-b.x)-(a.y-a.x))+'　首核间隔 Δ '+signed((b.a-b.y)-(a.a-a.y))+
       '　内部空隙 Δ '+signed(b.gap-a.gap)+'　调用 '+a.n+' → '+b.n)
     if(r.count>200)title('累计变化绝对值前 200 / '+r.count+' 组')
@@ -176,8 +177,9 @@ export function explorerPanels({fmt,call,go,jump,zoom,range,title,paint}) {
     const r=await call('iteration',{...slots,mode})
     if(valid())comparison(r)
   }
-  return {reset,show,patterns,layers,openGap(v,l,h){
+  function openGap(v,l,h){
     gap={...v,boundary:v.a===l||v.b===h,original:{a:l,b:h}}
     go('gap')
-  }}
+  }
+  return {reset,show,patterns,layers,openGap}
 }

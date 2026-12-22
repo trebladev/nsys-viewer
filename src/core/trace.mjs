@@ -18,7 +18,7 @@ const safe = (n) => {
   if (!Number.isSafeInteger(n)) throw Error('无效的时间范围')
   return n
 }
-export async function prepare(sql, db, progress, saved, remote) {
+export async function prepare(sql, db, progress, saved, remote, capabilities={}) {
   async function cli(q, signal) {
     signal?.throwIfAborted()
     const { stdout } = await run(sql, ['-batch', '-json', db, q], {
@@ -30,8 +30,14 @@ export async function prepare(sql, db, progress, saved, remote) {
     return JSON.parse(stdout.trim() || '[]')
   }
   const query = remote || (q => /^create /i.test(q) ? cli(q) : readRows(db, q, cli))
-  const tables = (await query("select name from sqlite_master where type='table'")).map((r) => r.name)
   const tracks = saved ? [...saved] : []
+  const schema=Promise.resolve(query("select name from sqlite_master where type='table'")).then(rows=>rows.map(r=>r.name))
+  const kernel=tracks.find(t=>t.label==='Kernel')
+  const contextColumn=t=>Promise.resolve(query('pragma table_info('+t.t+')')).then(cols=>cols.some(c=>c.name==='contextId'))
+  const qualityCheck=parallel=>diagnostics(query,schema,parallel).catch(()=>({unavailable:true}))
+  const [tables,quality,hasContext]=remote && saved
+    ? await Promise.all([schema,qualityCheck(true),kernel && contextColumn(kernel)])
+    : [await schema,await qualityCheck(false),undefined]
   if (!saved)
     for (const [label, key, name] of defs) {
       const t = key === 'NVTX_EVENTS' ? key : 'CUPTI_ACTIVITY_KIND_' + key
@@ -86,12 +92,11 @@ export async function prepare(sql, db, progress, saved, remote) {
     if (!r) throw Error('未知轨道')
     return r
   }
-  const quality = await diagnostics(query,tables).catch(()=>({unavailable:true}))
   const kernelTrack=tracks.find(t=>t.label==='Kernel')
-  if(kernelTrack && (await query('pragma table_info('+kernelTrack.t+')')).some(c=>c.name==='contextId'))
+  if(kernelTrack && (hasContext ?? await contextColumn(kernelTrack)))
     kernelTrack.lane="'GPU '||deviceId||' / C'||coalesce(contextId,'?')||' / S'||streamId"
   const ops = analysis(query, tracks)
-  const extra = profiler(remote ? (q=>remote(q)) : (q,spec)=>readRows(db,q,cli,{lane:'reports',spec}), tracks)
+  const extra = profiler(remote ? ((q,options)=>remote(q,undefined,options)) : (q,spec)=>readRows(db,q,cli,{lane:'reports',spec}), tracks,capabilities.quantiles)
   const cache = new Map()
   const limit = 64
   const indexes = new Map()
@@ -184,34 +189,29 @@ export async function prepare(sql, db, progress, saved, remote) {
       ' k' +
       (r.label === 'Kernel' ? ',demangledName symbol' : '') +
       (nv ? ',substr(text,1,96) title' : '')
-    const rows = await query(
-      'select ' + fields + ' from ' + r.t + where + ' order by start limit 501',
-    )
-    if (nv && rows.length <= 500) {
-      rows.push(
-        ...(await query(
-          'select ' +
-            fields +
-            ' from NVTX_EVENTS indexed by long_nv where end-start>1000000 and start<' +
-            (l - 1000000) +
-            ' and end>=' +
-            l +
-            ' limit 500',
-        )),
-      )
-      rows.sort((x, y) => x.a - y.a || y.b - x.b)
-    }
-    if (rows.length > 500) {
-      if (h - l > (b - a) / 25) return { overview: true }
-      const bins = await query(
-        'select max(0,min(511,cast((start-(' +
+    const binsSQL='select max(0,min(511,cast((start-(' +
           l +
           '))*512.0/' +
           Math.max(1, h - l) +
           ' as integer))) i,count(*) n from ' +
           r.t +
           where +
-          ' group by 1',
+          ' group by 1'
+    // Dense windows discard the probe rows. Return just the bins in the same SSH batch.
+    const probe='select '+fields+' from '+r.t+where+' order by start limit 501'
+    const shortRows=remote&&width<=(b-a)/25?remote(probe,signal,{bins:binsSQL}):query(probe)
+    const longRows=()=>query('select '+fields+
+      ' from NVTX_EVENTS indexed by long_nv where end-start>1000000 and start<'+
+      (l-1000000)+' and end>='+l+' limit 500')
+    const [rows,long]=await Promise.all([shortRows,nv&&remote?longRows():null])
+    if(rows[0]?.density)return {bins:rows[0].density.map(x=>[x.i,x.n])}
+    if(nv && rows.length<=500){
+      rows.push(...(long||await longRows()))
+      rows.sort((x,y)=>x.a-y.a||y.b-x.b)
+    }
+    if (rows.length > 500) {
+      if (h - l > (b - a) / 25) return { overview: true }
+      const bins = await query(binsSQL,
         { table: r.t, l, h, low: l - (nv ? 1000000 : r.dur), overlap: true, count: 512,
           index: width > (b - a) / 64 ? index : undefined },
       )
@@ -293,12 +293,13 @@ export async function prepare(sql, db, progress, saved, remote) {
     const [row] = await query('select * from ' + r.t + ' where rowid=' + safe(id))
     if (!row) throw Error('未找到事件')
     const k = row.demangledName ?? row.nameId ?? row.textId
-    if (Number.isSafeInteger(k))
-      row.title = (await query('select value from StringIds where id=' + k))[0]?.value
-    if (r.label === 'Kernel' && Number.isSafeInteger(row.shortName))
-      row.shortLabel = (await query('select value from StringIds where id=' + row.shortName))[0]?.value
+    const lookup=id=>Number.isSafeInteger(id)?query('select value from StringIds where id='+id):[]
+    const [name,short,links]=await Promise.all([
+      lookup(k),lookup(r.label==='Kernel'?row.shortName:null),ops.links(row,r.label)
+    ])
+    if(name.length)row.title=name[0].value
+    if(short.length)row.shortLabel=short[0].value
     delete row.binaryData
-    const links = await ops.links(row, r.label)
     if (r.label==='Sync' && row.eventId!=null) {
       const api = tracks.findIndex(t=>t.label==='CUDA API')
       for (const source of await extra.eventSource(row)) links.push({...source,i:api,record:true})

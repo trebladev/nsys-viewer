@@ -50,8 +50,17 @@ exports.activate = async context => {
             const request = {panel:{id}}
             // Only the URI VS Code opened can be copied, never a URI from the webview.
             if (remote && key === 'begin' && input.file === source) {
-              request.copyReport = (target, progress) => copyReport(uri, target, progress)
-              request.onClose = callback => panel.onDidDispose(callback)
+              if(input.mode==='download'){
+                request.copyReport = (target, progress) => copyReport(uri, target, progress)
+                request.onClose = callback => panel.onDidDispose(callback)
+              }else{
+                let alias=uri.authority.slice('ssh-remote+'.length)
+                if(/^7b[0-9a-f]+7d$/i.test(alias)){
+                  try{alias=JSON.parse(Buffer.from(alias,'hex').toString('utf8')).host}catch{alias=''}
+                }
+                if(!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(alias||''))throw Error('请在 SSH 入口选择已配置的主机别名')
+                input={...input,file:'ssh://'+alias+uri.path}
+              }
             }
             result = await handlers.get(key)(input, request)
           }

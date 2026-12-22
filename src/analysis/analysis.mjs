@@ -113,15 +113,13 @@ export function analysis(query, tracks) {
     let api
     if (['Kernel','Sync','Memcpy','Memset'].includes(label) && R && Number.isSafeInteger(row.correlationId)) {
       ;[api] = await query(
-        `select rowid id,start a,end b,globalTid,nameId from ${R.t} where correlationId=${num(row.correlationId)} and (globalTid & -16777216)=${num(row.globalPid)} order by abs(start-${num(row.start)}) limit 1`,
+        `select rowid id,start a,end b,globalTid,nameId,(select value from StringIds where id=nameId) apiName from ${R.t} where correlationId=${num(row.correlationId)} and (globalTid & -16777216)=${num(row.globalPid)} order by abs(start-${num(row.start)}) limit 1`,
       )
       if (api)
         links.push({
           ...api,
           i: tracks.indexOf(R),
-          name:
-            (await query('select value from StringIds where id=' + num(api.nameId)))[0]?.value ||
-            'CUDA API',
+          name:api.apiName||'CUDA API',
         })
     }
     if (label === 'CUDA API') {

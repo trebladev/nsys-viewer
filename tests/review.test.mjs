@@ -54,6 +54,9 @@ test('density separates contexts and GPUs, includes overlapping starts, excludes
 test('automatic findings include evidence and an event locator',async t=>{
   const v=fixture(t)
   const {rows}=await v.inspect({view:'overview',l:0,h:50})
+  // Orca rejects nested undefined fields even when JSON.stringify would omit them.
+  assert.deepEqual(rows,JSON.parse(JSON.stringify(rows)))
+  assert.ok(rows.some(r=>r.event===null))
   assert.equal(rows[0].name,'耗时最高 · norm')
   assert.ok([1,2].includes(rows[0].event.id))
   assert.ok(rows.some(r=>r.view==='activity'))

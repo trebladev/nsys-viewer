@@ -92,8 +92,11 @@ test('Remote SSH custom editor binds the exact document and rejects incomplete o
   const file = (await rpc('document')).content.path
   assert.equal(file, uri.toString())
   assert.ok((await rpc('begin', {file:file+'x'})).error)
+  // An unconfigured alias can fail at begin. Neither case may invoke workspace.fs.copy.
+  await rpc('begin',{file})
+  assert.equal(target,undefined)
   for (size of [4, 2]) {
-    const job = await rpc('begin', {file})
+    const job = await rpc('begin', {file,mode:'download'})
     assert.ok(job.id)
     await rpc('analyze', job)
     const result = await rpc('progress', {...job, wait:true})

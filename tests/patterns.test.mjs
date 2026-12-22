@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {DatabaseSync} from 'node:sqlite'
 import {profiler} from '../src/analysis/profiler.mjs'
-import {classify,streams,discover} from '../src/analysis/patterns.mjs'
+import {classify,streams,discover,sequenceCost} from '../src/analysis/patterns.mjs'
 
 function events(names){
   return names.map((key,i)=>{
@@ -92,4 +92,9 @@ test('large report suggests a smaller interval and respects SSH row limit',async
   const all=await scan(0,50000)
   assert.equal(all.rows.length,50000)
   assert.equal(all.rows[25000].a,25000)
+})
+
+test('sequence attribution separates nested work, coverage and largest interval',()=>{
+  const r=sequenceCost([{a:1,b:10},{a:2,b:3},{a:20,b:22,gpu:2},{a:23,b:24,gpu:2}])
+  assert.deepEqual(r,{span:23,work:13,busy:12,idle:11,longest:{a:10,b:20,d:10,gpu:2}})
 })

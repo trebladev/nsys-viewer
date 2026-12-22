@@ -14,34 +14,40 @@ Explore NVIDIA Nsight Systems reports in [Orca](https://github.com/stablyai/orca
 
 ## VS Code Remote - SSH
 
-在 VS Code 本机端安装 VSIX，连接 Remote - SSH 后，在可信工作区的资源管理器里双击 .nsys-rep 即可加载。插件通过当前连接将完整报告复制到 Windows 临时目录，校验后用本机 Nsight Systems 解析，关闭标签页后清理临时副本。请预留报告和 SQLite 缓存所需的磁盘空间。若报告不能下载，请勿双击，改用命令面板打开插件，点 SSH 并选择「远端解析」，该模式使用独立的本机 OpenSSH。
+VS Code Remote - SSH 双击报告默认按主机别名使用本机 OpenSSH 连接并远端解析。别名无法识别时请在 SSH 入口选择已配置的主机。失败不会自动复制。显式选择下载时可通过 VS Code 当前连接复制原报告。
 
 ## 从源码安装 Orca 版
 
 - Windows x64，Orca 桌面版 1.4.291 或更高版本，终端能运行 `orca`。
 - 完整安装 NVIDIA Nsight Systems。已在 2026.2.1 上验证。插件在 `%ProgramFiles%\NVIDIA Corporation\Nsight Systems <版本>` 下查找 `nsys.exe`、`sqlite3.exe` 和 `nsys-ui.exe`。
-- 无需构建，也不需要安装 npm 依赖。
+- 源码安装使用 Node.js 22+ 打包，避免将 node_modules 和构建产物一并交给 Orca 而超过 50 MiB 限制。已有发行包可直接解压安装。
 
 ```powershell
 git clone https://github.com/trebladev/nsys-viewer.git
 cd nsys-viewer
-orca plugin inspect . --json
-orca plugin install . --json
+npm ci
+npm run build
+$version = (Get-Content orca-plugin.json -Raw | ConvertFrom-Json).version
+$package = "dist/nsys-viewer-$version-orca"
+Expand-Archive "$package.zip" -DestinationPath $package -Force
+orca plugin inspect $package --json
+orca plugin install $package --json
 ```
 
 首次安装会要求授权。检查本地源码和 Orca 列出的权限，确认信任后运行返回的 `error.data.command`。插件的 `trusted-worker` 以当前用户身份运行，可访问本机文件并启动进程。只打开可信报告和入口文件。
 
 ## SSH Remote（Windows → Linux）
 
-在 Orca 里打开已连接的 SSH 工作区，双击文件树中的 `.nsys-rep`。小报告直接在原标签中本地解析。前台辅助程序只在出现超限提示时接管，用当前工作区和主机列表核对路径。若桌面端仅报告本机工作区，则要求只有一台已连接 SSH 主机，且同名配对环境的工作区包含该路径。也可按 **Ctrl + Alt + N**。Orca 可能先显示超限消息，再切换到本地共享预览标签或该标签所在的工作区。无法确认主机时需手动选择，插件不会猜测主机。未超限且已由宿主交付完整内容的文件可直接本地解析。
+需要确保原报告不传到本机时，请使用插件 SSH 入口或 .nsys-view。Orca 文件树双击 .nsys-rep 时，宿主可能在调用插件前已读取整个文件。插件能确认 SSH 路径时在远端校验文件并解析，不能确认来源的字节文档仍按宿主交付的内容处理。超过 Orca 文件大小上限时可按 Ctrl + Alt + N。
 
 在预览顶部点 **SSH**，从本机 `~/.ssh/config` 选择主机并填写 Linux 绝对路径，或输入 `ssh://主机别名/路径/报告.nsys-rep`。保留路径里的原始空格。可在双报告对比的 B 输入框使用同样的地址。
 
-- **SSH 自动**　大于 64 MiB 优先远端解析，其余走下载。远端缺少工具、空间不足或导出失败时可能回退到本地，完整报告将写入本机。要求原文件留在服务器时请明确选「远端解析」。
+- **SSH 默认远端解析**　所有大小均在服务器导出和查询，失败仅提示错误。A 与 B 各有独立解析选项，只有明确选择下载才会传输原文件。每个解析通道的收发量包含脚本和 SQL/JSON 数据，不含 SSH 协议、前置文件检查和宿主自行读取。时间显示最近一次插件请求的往返耗时，不含绘制。
+
 - **下载到本地解析**　通过 Windows OpenSSH 流式读取，临时文件校验大小及远端元数据后才发布到本机缓存。需要 Linux GNU stat、cat 和本机 NVIDIA 工具。
 - **远端解析**　通过 SSH 运行临时 Python 进程，使用远端 nsys 导出 SQLite 并按视口查询，全程不监听网络端口。需要 Python 3.9+、SQLite 3.35+、fcntl 和兼容的 nsys。优先使用 PATH 和常见 CUDA 安装目录中版本较新的 nsys。导出前检查可用空间，建议至少保留报告大小的六倍再加 1 GiB。远端缓存位于 `~/.cache/orca-nsys/v1`。本机保留主机名、路径、时间线元数据和统计摘要。
-- **连接**　使用 Windows OpenSSH 独立连接，不复用 Orca 的密码或会话。需要 SSH config 中明确的 Host 别名与 Orca SSH 主机名称一致，已验证主机密钥且可非交互登录。仅信任自己的主机和报告。空闲后关闭查询通道，后续按需重连。取消按钮停止进行中的 SSH 任务，不移除已经完成的缓存。
-- **缓存**　以主机别名、路径、设备、inode、大小、mtime 和 ctime 区分版本。下载缓存位于 `%LOCALAPPDATA%\OrcaNsys\v3\ssh-downloads`。本机及远端缓存不会自动清理，旧报告删除后缓存仍可能占用磁盘空间。
+- **连接**　使用 Windows OpenSSH 独立连接，不复用 Orca 的密码或会话。需要 SSH config 中明确的 Host 别名与 Orca SSH 主机名称一致，已验证主机密钥且可非交互登录。仅信任自己的主机和报告。同一主机别名的报告、文件检查与缓存管理共享 SSH 进程，独立查询会话空闲 120 秒后释放，再空闲 30 秒断开连接。连续等宽平移时，停顿 100 ms 后按上一次位移预取一个相邻视口，跳转、缩放和密集窗口不预取。取消按钮停止进行中的 SSH 任务，不移除已经完成的缓存。
+- **缓存**　以主机别名、路径、设备、inode、大小、mtime 和 ctime 区分版本。下载缓存位于 `%LOCALAPPDATA%\OrcaNsys\v3\ssh-downloads`。本机缓存不自动清理。点击「远端缓存」可按主机查看、调整上限（默认 4 GiB，范围 1 至 1024 GiB）或清理闲置 SQLite。上限按远端用户共享，含索引，不计导出中的临时文件。新数据库发布前按最近打开时间淘汰，使用中的数据库保留。若空间不足或单个数据库超过限额会报错，不下载原报告。
 
 ## 打开报告
 

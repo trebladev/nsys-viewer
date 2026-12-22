@@ -1,7 +1,7 @@
 // Signals describe the recorded interval, never infer hardware saturation.
 export async function overview(query, kernel, runtime, devices, l, h, fields) {
   const rows=[]
-  const add=(name,value,action,view,event)=>rows.push({name,value,action,view,event})
+  const add=(name,value,action,view,event=null)=>rows.push({name,value,action,view,event})
   const pct=x=>(x*100).toFixed(1)+'%'
   const ms=x=>(x/1e6).toFixed(3)+' ms'
   if(kernel) {

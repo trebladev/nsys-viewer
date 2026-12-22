@@ -192,6 +192,13 @@
     dialog {background:var(--surface);color:var(--text);border:1px solid var(--edge);border-radius:10px;width:min(620px,85vw);max-height:70vh;overflow:auto;overflow-wrap:anywhere}
     dialog::backdrop {background:#0007}
     dialog form {float:right}
+    #cacheDialog { width:min(485px,85vw);padding:18px 22px }
+    #cacheDialog p { line-height:1.6;font-size:13px }
+    #cacheDialog progress {width:100%;accent-color:var(--accent)}
+    #cacheDialog input {width:74px}
+    #cacheDialog .controls {display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0}
+    #cacheDialog button {border:1px solid var(--edge);background:var(--wash);padding:5px 9px}
+    #cacheConfirm {color:var(--accent)}
     #messages p {padding:8px;border-left:3px solid var(--accent);background:var(--bg)}
       #result.iteration .reportTitle {padding:2px 12px}
     #result.iteration td {padding:4px 10px}
@@ -219,6 +226,7 @@
       <g fill="#c4e967"><rect x="30" y="125" width="57" height="25" rx="7"/><rect x="98" y="125" width="64" height="25" rx="7"/></g>
     </svg>Nsight Systems</strong>
     <span id="source">时间线</span>
+    <small id="traffic" hidden title="当前报告的压缩协议收发量，含预取。连接初始化计入首个通道，不含 SSH 握手与加密开销。耗时为最近一次插件请求。"></small>
     <button id="quality" hidden></button>
     <dialog id="diagnostics"><form method="dialog"><button>关闭</button></form>
       <h3>采集诊断</h3><div id="messages"></div></dialog>
@@ -226,6 +234,18 @@
     <button id="keys" class="icon" title="快捷键 (?)">?</button>
     <button id="resume" hidden>重新加载</button>
     <button id="pick">打开报告</button>
+    <button id="cacheOpen" title="管理所选 SSH 主机的 SQLite 缓存">远端缓存</button>
+    <dialog id="cacheDialog" aria-labelledby="cacheHeading">
+      <form method="dialog"><button>关闭</button></form>
+      <h3 id="cacheHeading">SSH 远端缓存</h3>
+      <div class="controls"><select id="cacheHost" aria-label="缓存所在主机"></select><button id="cacheRefresh">刷新</button></div>
+      <progress id="cacheUsage" max="100" value="0"></progress>
+      <p id="cacheInfo" role="status"></p>
+      <div class="controls"><label>容量上限 <input id="cacheLimit" type="number" min="1" max="1024" step="1" /> GiB</label>
+      <button id="cacheApply">保存上限</button><button id="cacheClear">清理闲置缓存</button></div>
+      <p>仅管理当前主机用户的 ~/.cache/orca-nsys/v1。超过上限时优先移除最久未打开的数据库。正在使用的数据库会保留，可能短暂超限。清理后需重新导出。</p>
+      <div id="cacheConfirm" hidden><p id="cacheQuestion"></p><button id="cacheYes">确认</button> <button id="cacheNo">取消</button></div>
+    </dialog>
     <button id="sshOpen" title="通过 SSH 打开 Linux 上的报告">SSH</button>
     <button id="stopSSH" hidden>取消 SSH</button>
     <button id="toggle" aria-controls="paths" aria-expanded="false">路径</button>
@@ -233,8 +253,8 @@
   </header>
   <div id="paths" hidden>
     <select id="sshHost" aria-label="选择 SSH 主机"><option value="">本机或 SSH 地址</option></select>
-    <select id="sshMode" aria-label="SSH 解析模式" title="自动模式下超过 64 MiB 的报告优先远端解析">
-      <option value="auto">SSH 自动</option><option value="remote">远端解析</option><option value="download">下载到本地解析</option>
+    <select id="sshMode" aria-label="SSH 解析模式" title="仅显式选择下载才会复制原报告">
+      <option value="remote">远端解析</option><option value="download">下载到本地解析</option>
     </select>
     <input id="file" aria-label="报告路径" placeholder="本机路径或 ssh://主机别名/路径/报告.nsys-rep" spellcheck="false" />
     <button id="load" disabled>加载时间线</button>
@@ -303,7 +323,7 @@
       <small id="analysisRange"></small>
     </div>
     <div id="comparebar" hidden>
-      当前 A → B<input id="baseline" placeholder="报告 B 本地路径或 ssh://主机别名/绝对路径.nsys-rep" /><button id="browse">
+      当前 A → B<select id="sshModeB" aria-label="B 的 SSH 解析模式"><option value="remote">SSH 远端解析</option><option value="download">下载 B 到本地解析</option></select><small id="trafficB" hidden></small><input id="baseline" placeholder="报告 B 本地路径或 ssh://主机别名/绝对路径.nsys-rep" /><button id="browse">
         选择 B</button
       ><button id="compare">加载并对比</button>
     </div>
@@ -318,7 +338,7 @@
       <select id="change" aria-label="变化筛选"><option value="">全部变化</option><option value="slower">已有组变慢</option><option value="faster">已有组变快</option><option value="added">新增</option><option value="removed">消失</option></select>
       <button id="applyDiff">应用</button>
     </div>
-    <div id="note"></div><div id="charts"></div>
+    <div id="emptyTrace" class="reportTitle" hidden></div><div id="note"></div><div id="charts"></div>
     <div id="result" hidden></div>
     <div id="info" class="empty">
       <h3 id="name">选择事件查看详情</h3><button id="pin" hidden>固定事件</button><button id="chainView" hidden>查看发射链</button><button id="projectOne" hidden>查看此 NVTX 的 GPU 投影</button>
